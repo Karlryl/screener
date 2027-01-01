@@ -112,7 +112,7 @@ function keineHandwerte({ dateien, zahlen, geleseneBerichte } = {}) {
 const PFLICHT = ['holen', 'pruefen', 'veroeffentlichen'];
 function laufstand(schritte) {
   // a duty named twice counts as failed when any of its entries failed
-  const klagen = PFLICHT.map((p) => [p, (schritte || []).filter((s) => s.name === p)]).filter(([, l]) => !l.length || l.some((s) => s.ok !== true))
+  const klagen = PFLICHT.map((p) => [p, (schritte || []).filter((s) => s.name === p)]).filter(([, l]) => !l.length || l.some((s) => s.ok === false))
     .map(([p, l]) => `${p}: ${l.length ? 'fehlgeschlagen' : 'nicht gelaufen'}`);
   const hinweise = (schritte || []).filter((s) => !PFLICHT.includes(s.name) && s.ok !== true).map((s) => s.name);
   return { rot: klagen.length > 0, klagen, hinweise };

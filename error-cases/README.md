@@ -12,6 +12,8 @@
 | `cnooc.js` | Two share counts, real, for the market value check |
 | `test.js`, `quellen-pruefen.js`, `laufe.js` | Tests without reports, tests against the reports, and the runner that refuses an empty or skipped test run |
 
+Everything here needs Node.js, no npm packages. `NODE` names another interpreter for `test.sh`.
+
 ## Judging
 
 Verdicts: `richtig`, `falsch`, `leer, obwohl belegbar`, `noch nicht im Umfang`, `fehlt`, each counted. Exit 0 only when every case is right or not yet in scope.
@@ -19,6 +21,7 @@ Verdicts: `richtig`, `falsch`, `leer, obwohl belegbar`, `noch nicht im Umfang`, 
 - Empty is right only where the report prints no such figure (two CarMax cases).
 - `us` cases are always required. The one `ausland` case, Canadian National, may stay empty with exactly the sentence given in `fragen.js`; with `--alle` it may not.
 - `pruefe.js` carries the checksum of the whole case list. Any change to a case stops the run with exit 2 until the checksum is changed too, where a reader of the change sees it.
+- The required check `gate` does not hold the expected values against the reports. A changed value with a matching new checksum passes there; only `quellen-pruefen.js` notices it, and that is run by hand.
 
 ## Against the reports
 
