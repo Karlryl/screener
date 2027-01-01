@@ -276,6 +276,16 @@ test('kind 12: a side check never turns the run red, a failed or skipped duty al
   assert.equal(w.laufstand([{ name: 'pruefen', ok: false }, ...s()]).rot, true);
 });
 
+test('kind 12: a duty without a result is no success: ok missing, null, a number, a text; also beside a good entry of the same duty (MADE UP)', () => {
+  const gut = ['holen', 'pruefen', 'veroeffentlichen'].map((name) => ({ name, ok: true }));
+  assert.equal(w.laufstand(gut).rot, false);
+  for (const p of gut) for (const ohne of [{}, { ok: undefined }, { ok: null }, { ok: 0 }, { ok: 1 }, { ok: '' }, { ok: 'skipped' }, { ok: 'true' }]) {
+    const leer = { name: p.name, ...ohne }, klage = [`${p.name}: fehlgeschlagen`], text = `${p.name} ${JSON.stringify(ohne)}`;
+    assert.deepEqual(w.laufstand(gut.map((x) => x === p ? leer : x)), { rot: true, klagen: klage, hinweise: [] }, text);
+    for (const doppelt of [[leer, ...gut], [...gut, leer]]) assert.deepEqual(w.laufstand(doppelt).klagen, klage, 'twice, ' + text);
+  }
+});
+
 test('kind 13: an expected value taken from the program itself is no proof (MADE UP)', () => {
   const l = (leser, wert = 7, istDasProgramm = false) => ({ leser, wert, istDasProgramm });
   const f = { wert: 7, beleg: 'Revenue 7', lesungen: [l('A'), l('B')] };
