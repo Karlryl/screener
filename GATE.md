@@ -48,4 +48,12 @@ A branch that needs the newer `main` is therefore rebased, not merged, and then 
 ## What it cannot prevent
 
 - Builder and reader use the same GitHub account. GitHub can therefore not tell who set `second-ai-read`, and whoever holds the account can change the protection. The check records a promise about one commit; it does not prove that the reading was done, or done well.
+- GitHub accepts `second-ai-read` from any source, so a workflow on a branch with a job of that name could turn it green without a reading. Nobody gives a job that name. Before the push into `main`, look up where the result comes from; it must be a status with a link to the findings, and the list of check runs must hold no `second-ai-read`:
+
+  ```
+  gh api repos/Karlryl/screener/commits/FULL_COMMIT_ID/statuses -q '.[] | .context + " " + .state + " " + (.target_url // "no link")'
+  gh api repos/Karlryl/screener/commits/FULL_COMMIT_ID/check-runs -q '.check_runs[].name'
+  ```
+
+- A cloud session can build, test and open a pull request, but it cannot set `second-ai-read`. Reading and the push into `main` happen on the owner's computer.
 - Titles and texts of pull requests, comments, names of branches and tags are public and are not scanned.
