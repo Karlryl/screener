@@ -99,6 +99,16 @@ test('any change to the case list stops the run itself: a case exchanged for a c
   assert.equal(pruefsumme(gedreht(alle)), pruefsumme(alle)); assert.notEqual(pruefsumme([...alle].reverse()), pruefsumme(alle));
 });
 
+test('the case list is code, but it is hashed and judged as one fixed copy: nothing in it can show the checksum one thing and the judge another', () => {
+  const code = JSON.stringify(alle), leer = alle.findIndex((f) => f.soll.wert === null), x = alle[0], falsch = { ...alleRichtig(), [x.id]: falschAus(x) };
+  const nan = `${code}; module.exports[${leer}].soll.wert = NaN;`; // the checksum writes NaN as null, so the judge has to see null too
+  assert.equal(mit(nan, alleRichtig()).status, 0);
+  for (const erst of [1, 2, 3, 4]) { // right when read for the checksum, the known wrong value from then on
+    const kippt = `${code}; let n = 0; Object.defineProperty(module.exports[0].soll, 'wert', { enumerable: true, get: () => ++n <= ${erst} ? ${x.soll.wert} : ${x.verfaelscht.wert} });`;
+    assert.notEqual(mit(kippt, falsch).status, 0, `read ${erst}`);
+  }
+});
+
 test('the group is no way out: exactly these cases are foreign, and the form of their reports says so', () => {
   assert.deepEqual(alle.filter((f) => f.gruppe === 'ausland').map((f) => f.id), ['CNI-umsatz-2025']);
   for (const f of alle) {

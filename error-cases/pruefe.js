@@ -13,7 +13,7 @@
  */
 const fs = require('fs');
 const { createHash } = require('crypto');
-const faelle = require('./faelle.js');
+const faelle = JSON.parse(JSON.stringify(require('./faelle.js'))); // one fixed copy as plain data: what is hashed is what is judged
 
 // Why a field is empty. "nicht-im-umfang": the firm files no 10-K or 10-Q or reports in another currency than the reader covers. "nicht-gelesen" covers every failure of the reader itself (time-out, page not found, unsure); it never counts as right.
 const GRUENDE = ['zeile-nicht-gedruckt', 'zwei-fassungen', 'zurueckgezogen', 'andere-firma', 'nicht-im-umfang', 'nicht-gelesen'];

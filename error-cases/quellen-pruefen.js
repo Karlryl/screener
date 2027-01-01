@@ -5,7 +5,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const faelle = require('./faelle.js');
+const faelle = JSON.parse(JSON.stringify(require('./faelle.js'))); // the same fixed copy the runner judges by
+const { pruefe } = require('./pruefe.js');
 const quellen = require('./quellen.js');
 const { lies } = require('./hole.js');
 const gelesen = new Map(); // every report is checked against its checksum when it is read, and read once
@@ -34,7 +35,7 @@ function belege(f) {
 }
 
 test('no case is open, and every expected value stands in the right column of the stored report or adds up', () => {
-  assert.equal(faelle.length, 22); assert.deepEqual(faelle.filter((f) => f.status !== 'bestätigt').map((f) => f.id), []);
+  assert.ok(pruefe(faelle, {}).listeStimmt); assert.equal(faelle.length, 22); assert.deepEqual(faelle.filter((f) => f.status !== 'bestätigt').map((f) => f.id), []);
   for (const f of faelle.filter((x) => x.soll.wert !== null)) belege(f);
 });
 
