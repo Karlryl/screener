@@ -1,0 +1,19 @@
+# secrets and local settings
+.env
+.env.*
+*.pem
+*.key
+*.token
+credentials*
+*.local.json
+
+# data and working files: this repository holds code only
+data/
+out/
+tmp/
+logs/
+
+node_modules/
+__pycache__/
+.venv/
+.pytest_cache/
