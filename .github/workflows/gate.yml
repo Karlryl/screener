@@ -1,23 +1,35 @@
 # The one required check for main. Keep the job name "gate": the protection of main asks for it.
 # No job-level "if", no path filter: a skipped job would count as passed.
 name: gate
-on: pull_request
+# Otherwise GitHub would use the message of the pushed commit as the title of the run.
+run-name: gate
+on:
+  pull_request:
+  # Too late to keep something out, but it reports what a merge at GitHub added: a new commit that nobody could read before.
+  push:
+    branches: [main]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   gate:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    steps:
+    env:
       # The commit of the branch itself, not GitHub's trial merge: this is the commit the second AI reads.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: false
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      # What is already in main. After a push that is the state before the push. ("before" alone would be wrong: pull requests have one too.)
+      MAIN: ${{ github.event_name == 'push' && github.event.before || 'origin/main' }}
+      GIT_LFS_SKIP_SMUDGE: 1
+    steps:
+      # By hand and quiet, because actions/checkout writes the message of the commit into the public log before it is scanned.
+      # The repository is public, so no token is needed.
+      - name: Fetch the commit and main
+        run: |
+          git init -q .
+          git fetch -q --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" +refs/heads/main:refs/remotes/origin/main "$COMMIT"
+          git checkout -q "$COMMIT" 2>/dev/null || { echo "::error::gate: checkout failed"; exit 1; }
       - name: Code only, no secrets, no personal data
-        run: python3 gate/scan.py
+        run: python3 gate/scan.py "$MAIN"
       - name: Tests of the repository
         run: bash test.sh
