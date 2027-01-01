@@ -41,10 +41,12 @@ While the pull request is open and both checks are green, push the commit that w
 git push origin FULL_COMMIT_ID:refs/heads/main
 ```
 
-GitHub then marks the pull request as merged, and no new commit arises. The merge button is not used: it writes a new commit whose message can still be changed in that moment, so nobody can have read it.
+GitHub then marks the pull request as merged, and no new commit arises. The merge button is not used. `main` takes no merge commits and the repository allows no squashing, so the button could only replay the commits that were read, with their own messages, under new commit ids. It offers no message to write, but the ids would no longer be those that carry `second-ai-read`.
+
+A branch that needs the newer `main` is therefore rebased, not merged, and then tested and read again.
 
 ## What it cannot prevent
 
 - Builder and reader use the same GitHub account. GitHub can therefore not tell who set `second-ai-read`, and whoever holds the account can change the protection. The check records a promise about one commit; it does not prove that the reading was done, or done well.
-- GitHub cannot switch the merge button off completely. If it is used after all, the gate runs again on `main` and reads the new commit, but then it is already public, and `[skip ci]` in its message prevents even that run.
+- GitHub cannot switch the merge button off completely. If it is used after all, the same content arrives in `main` under new commit ids.
 - Titles and texts of pull requests, comments, names of branches and tags are public and are not scanned.

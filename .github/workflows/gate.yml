@@ -5,7 +5,7 @@ name: gate
 run-name: gate
 on:
   pull_request:
-  # Too late to keep something out, but it reports what a merge at GitHub added: a new commit that nobody could read before.
+  # Too late to keep something out, but it reports what really arrived in main.
   push:
     branches: [main]
 
