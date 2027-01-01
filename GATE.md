@@ -50,3 +50,5 @@ A branch that needs the newer `main` is therefore rebased, not merged, and then 
 - Builder and reader use the same GitHub account. GitHub can therefore not tell who set `second-ai-read`, and whoever holds the account can change the protection. The check records a promise about one commit; it does not prove that the reading was done, or done well.
 - GitHub cannot switch the merge button off completely. If it is used after all, the same content arrives in `main` under new commit ids and with a committer line that GitHub wrote and nobody read beforehand. So the account must keep its email address private (GitHub, Settings, Emails). The gate reads the new commits only after they are public.
 - Titles and texts of pull requests, comments, names of branches and tags are public and are not scanned.
+
+Proof only.
