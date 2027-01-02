@@ -49,8 +49,10 @@ The reader's figure is not believed. The program takes the list of reports from 
 | doing the calculation again gives something else, or the periods do not fit together | wrong sum, margin, growth |
 | a later report prints another amount for the same period, also one the reader does not name | corrected or restated |
 | a later report holds amounts the program cannot read | nobody would see a correction |
+| an amendment (10-K/A, 10-Q/A) was filed, for its period and every earlier one, until a regular report filed after it prints the same period; the figure then comes from that report | what an amendment changes cannot be told safely from its text, so every amendment counts, also one that only adds pages without figures |
 | the same report prints two amounts for it, or an annual report marks a quarter without the year beside it | contradiction, year taken for a quarter |
 | the row is called "... other income" and is meant to be revenue | wrong row |
+| twelve months are not added up from four times the same official row, or growth compares another row or a quarter of another length | wrong comparison |
 | a part of it is empty | nothing is filled in |
 
 The run is refused as a whole when the reader did not release it, the days differ or a report is missing.

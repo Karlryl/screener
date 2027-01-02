@@ -17,11 +17,7 @@ function zahl(roh, marke) {
   return Number(`${druck.replace(/,/g, '')}e${stellen}`) * (angabe(marke, 'sign') === '-' ? -1 : 1);
 }
 
-/** Whether a page without marked amounts has a table row that could be one of the figures. Rather one too many: the older figure is then left empty. */
-const ZEILE = /\b(sales|revenues?|gross (profit|margin|loss)|(operating|net) (income|loss|profit|earnings|\(loss\))|(income|loss|profit|earnings) (\(loss\) )?(from|before|attributable))/i;
-const zahlenOhneMarke = (html) => [...html.matchAll(/<tr\b.*?<\/tr>/gis)].some(([z]) => { const t = glatt(z.replace(/<\/t[dh]>/gi, ' ')); return ZEILE.test(t) && /\d/.test(t.replace(/\(?note \d+\)?/gi, '')); });
-
-/** @returns {{ciks: string[], form: string|null, betraege: {name, von, bis, waehrung, wert, genau, zeile}[], offen: object[], ungelesen: boolean}} only amounts of the whole firm, over a period; offen = marked in a form this program does not know, ungelesen = figures without any mark */
+/** @returns {{ciks: string[], form: string|null, betraege: {name, von, bis, waehrung, wert, genau, zeile}[], offen: object[]}} only amounts of the whole firm, over a period; offen = marked in a form this program does not know */
 function liesBericht(html) {
   const zeiten = new Map(), einheiten = new Map();
   for (const [, marke, inhalt] of html.matchAll(/<(?:xbrli:)?context\b([^>]*)>(.*?)<\/(?:xbrli:)?context>/gis)) {
@@ -41,7 +37,7 @@ function liesBericht(html) {
   }
   const worte = (name) => [...new Set([...html.matchAll(new RegExp(`<ix:nonnumeric\\b[^>]*name=["']dei:${name}["'][^>]*>(.*?)</ix:nonnumeric>`, 'gis'))].map((x) => glatt(x[1])))];
   const formen = worte('DocumentType');
-  return { ciks: worte('EntityCentralIndexKey').map((c) => c.padStart(10, '0')), form: formen.length === 1 ? formen[0] : null, betraege, offen, ungelesen: !betraege.length && zahlenOhneMarke(html) };
+  return { ciks: worte('EntityCentralIndexKey').map((c) => c.padStart(10, '0')), form: formen.length === 1 ? formen[0] : null, betraege, offen };
 }
 
 module.exports = { liesBericht };

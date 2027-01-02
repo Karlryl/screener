@@ -39,11 +39,16 @@ const gleicherName = (amtlich, name) => { const [raum, wort] = String(amtlich).s
  * @returns {string|object} code of what speaks against the amount, or what proves it
  */
 function belege(p, zeile, waehrung, { liste, seiten }) {
-  const quelle = liste.find((b) => b.bericht === p.bericht), seite = seiten[p.bericht];
-  if (!quelle || !seite || !num(p.wert)) return 'nicht-im-bericht';
   const gemeint = (b) => gleicherName(b.name, p.name) && b.von === p.von && b.bis === p.bis && b.waehrung === waehrung;
+  // What an amendment changes is never asked: no figure up to its period (ten days for a year printed as ending with the month) rests on a report filed before or with it.
+  const seit = liste.filter((b) => b.form.endsWith('/A') && !(tage(b.periode, p.bis) >= 10)).map((b) => b.eingereicht).sort().at(-1);
+  const gilt = (b) => !seit || (!b.form.endsWith('/A') && b.eingereicht > seit && seiten[b.bericht].betraege.some(gemeint));
+  const genannt = liste.find((b) => b.bericht === p.bericht);
+  if (!genannt || !num(p.wert)) return 'nicht-im-bericht';
+  const quelle = [genannt, ...liste].find(gilt), seite = seiten[quelle?.bericht];
+  if (!quelle) return 'later-amendment';
   const stellen = seite.betraege.filter(gemeint), treffer = stellen.filter((b) => b.wert === p.wert);
-  if (!treffer.length) return 'nicht-im-bericht';
+  if (!treffer.length) return quelle === genannt ? 'nicht-im-bericht' : 'later-filing-prints-another-figure';
   const einheit = (b) => (num(b.genau) ? 10 ** -b.genau : 0);
   // Another amount is another version, unless one of the two is only rounded more; then half its unit is no difference.
   const anders = (b) => Math.abs(b.wert - p.wert) > (einheit(b) === einheit(treffer[0]) ? 0 : Math.max(einheit(b), einheit(treffer[0])) / 2);
@@ -51,20 +56,13 @@ function belege(p, zeile, waehrung, { liste, seiten }) {
   // An annual report that marks a year's amount as the last quarter: the year itself is then missing on the page.
   if (/^10-K/.test(quelle.form) && tage(p.von, p.bis) < 120 && !seite.betraege.some((b) => gleicherName(b.name, p.name) && b.bis === p.bis && tage(b.von, b.bis) > 300 && b.wert !== p.wert)) return 'year-printed-as-a-quarter';
   // Any later report counts, also one the reader does not name.
-  const spaeter = liste.filter((b) => b.bericht !== p.bericht && (b.eingereicht > quelle.eingereicht || (b.eingereicht === quelle.eingereicht && b.form.endsWith('/A'))));
+  const spaeter = liste.filter((b) => b.eingereicht > quelle.eingereicht);
   if (spaeter.some((b) => seiten[b.bericht].betraege.filter(gemeint).some(anders))) return 'later-filing-prints-another-figure';
-  // A later report whose amounts cannot be read could hold another figure, and nobody would see it. An amendment without any figure cannot.
-  if (spaeter.some((b) => { const s = seiten[b.bericht]; return s.offen.some(gemeint) || (!s.betraege.length && (s.ungelesen || !b.form.endsWith('/A')) && kannDrucken(b, p.bis)); })) return 'later-filing-not-understood';
+  // A later report whose amounts cannot be read could hold another figure, and nobody would see it.
+  if (spaeter.some((b) => seiten[b.bericht].offen.some(gemeint) || (!b.form.endsWith('/A') && !seiten[b.bericht].betraege.length))) return 'later-filing-not-understood';
   const gedruckt = treffer.map((b) => b.zeile).find(Boolean) ?? '';
   if (zeile === 'umsatz' && p.vorzeichen > 0 && /other income/i.test(gedruckt)) return 'total-includes-other-income';
-  return { rechenzeichen: p.vorzeichen > 0 ? '+' : '-', wert: p.wert, waehrung, von: p.von, bis: p.bis, zeile: gedruckt, name: treffer[0].name, bericht: p.bericht, form: quelle.form, eingereicht: quelle.eingereicht, link: quelle.link };
-}
-
-/** Whether a report prints a period with this end: a quarterly one its own and that of a year before, an annual one those of its three years. Unknown counts as yes. */
-function kannDrucken({ form, periode }, bis) {
-  if (!istTag(periode ?? '')) return true;
-  const alt = tage(bis, periode);
-  return form.startsWith('10-K') ? alt > -10 && alt < 3 * 366 : Math.abs(alt) < 10 || Math.abs(alt - 365) < 10;
+  return { rechenzeichen: p.vorzeichen > 0 ? '+' : '-', wert: p.wert, waehrung, von: p.von, bis: p.bis, zeile: gedruckt, name: treffer[0].name, bericht: quelle.bericht, form: quelle.form, eingereicht: quelle.eingereicht, link: quelle.link };
 }
 
 const summe = (liste) => liste.reduce((s, b) => s + (b.rechenzeichen === '+' ? b.wert : -b.wert), 0);
@@ -110,6 +108,7 @@ function karte({ lauf, firma, aktien, berichte }) {
     if (!z || z.value === null || z.value === undefined || z.derivation !== 'sum-of-four-quarters') return [n, geld(z, n, null, ende, JAHR)];
     const vier = neueste.slice(0, 4).map((q) => q[n]);
     if (vier.length < 4 || vier.some((v) => v.wert === null)) return [n, leer('teil-nicht-belegt', 'Geld', null, ende)];
+    if (!gleicheZeilen(vier)) return [n, leer('nicht-vergleichbar', 'Geld', null, ende)];
     const schliesst = vier.every((v, i) => !i || tage(v.bis, vier[i - 1].von) === 1);
     return [n, schliesst && z.end === ende && z.start === vier[3].von && z.unit === waehrung && nah(vier.reduce((s, v) => s + v.wert, 0), z.value) ? voll(z.value, 'Geld', z.start, z.end, vier.flatMap((v) => v.belege)) : leer('rechnung-falsch', 'Geld', null, ende)];
   }));
@@ -130,6 +129,7 @@ function karte({ lauf, firma, aktien, berichte }) {
     if (!num(g?.value)) return leer(g?.reason, 'Prozent', null, ende);
     const davor = vorjahr();
     if (!davor || davor.wert === null || jetzt.wert === null) return leer('teil-nicht-belegt', 'Prozent', null, ende);
+    if (!wieVorjahr(jetzt, davor)) return leer('nicht-vergleichbar', 'Prozent', null, ende);
     const abstand = tage(davor.bis, jetzt.bis);
     return davor.wert > 0 && abstand > 340 && abstand < 390 && g.unit === '%' && g.end === ende && nah((jetzt.wert / davor.wert - 1) * 100, g.value) ? voll(g.value, 'Prozent', jetzt.von, ende, [...jetzt.belege, ...davor.belege]) : leer('rechnung-falsch', 'Prozent', null, ende);
   };
@@ -152,6 +152,11 @@ function zeitraum(liste) {
   return von ? { von, bis } : null;
 }
 const zeitraumPasst = (liste, von, bis, laenge) => { const z = zeitraum(liste); return z?.von === von && z.bis === bis && tage(von, bis) >= laenge[0] && tage(von, bis) <= laenge[1]; };
+
+/** Figures of several periods may be held against each other or added up only when the same official rows stand behind each, in one currency. For every field. */
+const gleicheZeilen = (felder) => new Set(felder.map((f) => JSON.stringify([...new Set(f.belege.map((b) => `${b.name} ${b.waehrung}`))].sort()))).size === 1;
+/** Against a year ago also the length has to be the same: 90 and 92 days are, thirteen and fourteen weeks are not. */
+const wieVorjahr = (jetzt, davor) => gleicheZeilen([jetzt, davor]) && Math.abs(tage(jetzt.von, jetzt.bis) - tage(davor.von, davor.bis)) <= 3;
 
 const FELD_LEER = ['wert', 'einheit', 'waehrung', 'von', 'bis', 'grundArt', 'grund'], FELD_VOLL = ['wert', 'einheit', 'waehrung', 'von', 'bis', 'art', 'belege'];
 const BELEG = ['rechenzeichen', 'wert', 'waehrung', 'von', 'bis', 'zeile', 'name', 'bericht', 'form', 'eingereicht', 'link'];
@@ -190,6 +195,7 @@ function pruefeKarte(k) {
     if (!z[n]?.belege?.length) continue;
     // either the four newest quarters of this page, or amounts of a whole year
     const vier = k.quartale.slice(-4).map((q) => q[n]), ausVier = vier.length === 4 && vier.every((v, i) => v.belege && (!i || tage(vier[i - 1].bis, v.von) === 1)) && gleich(z[n].belege, [...vier].reverse().flatMap((v) => v.belege));
+    if (ausVier && !gleicheZeilen(vier)) sag(`zwölf Monate ${n}`, 'nicht viermal dieselbe Zeile');
     if (ausVier ? z[n].von !== vier[0].von : !zeitraumPasst(z[n].belege, z[n].von, z[n].bis, JAHR)) sag(`zwölf Monate ${n}`, 'Zeitraum passt nicht zu den Belegen');
   }
   for (const [n, [, zaehler]] of Object.entries(MARGEN)) {
@@ -201,7 +207,7 @@ function pruefeKarte(k) {
   feld('Umsatzwachstum', w, 'Prozent', ende);
   if (w?.wert != null) {
     const n = jetzt?.belege?.length ?? 0, davor = w.belege?.slice(n) ?? [], zeit = davor.length ? zeitraum(davor) : null, abstand = zeit ? tage(zeit.bis, ende) : 0;
-    if (!(n && w.von === jetzt.von && gleich(w.belege.slice(0, n), jetzt.belege) && zeit && zeitraumPasst(davor, zeit.von, zeit.bis, QUARTAL) && abstand > 340 && abstand < 390 && summe(davor) > 0 && nah((jetzt.wert / summe(davor) - 1) * 100, w.wert))) sag('Umsatzwachstum', 'ergibt sich nicht aus den Beträgen');
+    if (!(n && w.von === jetzt.von && gleich(w.belege.slice(0, n), jetzt.belege) && zeit && zeitraumPasst(davor, zeit.von, zeit.bis, QUARTAL) && wieVorjahr(jetzt, { ...zeit, belege: davor }) && abstand > 340 && abstand < 390 && summe(davor) > 0 && nah((jetzt.wert / summe(davor) - 1) * 100, w.wert))) sag('Umsatzwachstum', 'ergibt sich nicht aus den Beträgen');
   }
   if (waehrungen.size > 1) sag('Karte', 'Währung nicht einheitlich');
   return klagen;

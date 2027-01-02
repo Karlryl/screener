@@ -148,12 +148,12 @@ test('the reader is taken at its word nowhere: sums over a gap, over an empty pa
 test('a later report with another figure for the same period empties the field, also when the reader does not name that report', () => {
   const spaeter = (wert, genau, mehr = {}) => nach((b) => {
     const accn = `${CIK}-26-000999`; b.html[accn] = [{ name: 'Revenues', zeile: 'Net sales', von: '2026-04-01', bis: '2026-06-30', wert, genau }];
-    b.liste.push({ bericht: accn, form: '10-Q/A', eingereicht: '2026-12-01', link: link(accn), ...mehr });
+    b.liste.push({ bericht: accn, form: '10-Q', eingereicht: '2026-12-01', link: link(accn), ...mehr });
   }).karte;
   const echt = betrag('revenue', 2026, 1), k = spaeter(echt - 2000);
   assert.deepEqual([k.quartale.at(-2).umsatz.wert, k.quartale.at(-2).umsatz.grundArt, k.zwoelfMonate.umsatz.wert], [null, 'zwei-fassungen', null]);
   assert.equal(k.quartale.at(-2).nettogewinn.wert !== null, true);
-  assert.equal(spaeter(echt - 2000, -3, { eingereicht: '2026-08-05' }).quartale.at(-2).umsatz.wert, null); // corrected on the same day
+  assert.equal(spaeter(echt - 2000, -3, { eingereicht: '2026-08-05', form: '10-Q/A' }).quartale.at(-2).umsatz.wert, null); // corrected on the same day
   assert.equal(spaeter(echt - 1000).quartale.at(-2).umsatz.wert, null); // one printed unit is a difference too
   assert.equal(spaeter(Math.round(echt / 1e6) * 1e6 + 1e6, -6).quartale.at(-2).umsatz.wert, null);
   assert.equal(spaeter(Math.round(echt / 1e6) * 1e6, -6).quartale.at(-2).umsatz.wert, echt); // the same, only rounded more
@@ -235,6 +235,21 @@ test('no amount is taken off twice, nor put in twice', () => {
   assert.equal(mit((z) => { z.parts.push({ ...z.parts[1] }); }).wert, null); assert.equal(mit((z) => { z.parts.push({ ...z.parts[0] }); }).wert, null);
   const doppelt = nach((b) => { const z = b.firma.quarters[0].netIncome; z.rows = [1, 2].map(() => ({ concept: 'NetIncomeLoss', value: z.value })); z.value *= 2; }, true).karte;
   assert.equal(doppelt.quartale.at(-1).nettogewinn.wert, null);
+});
+
+test('only the same row is held against a year ago or added up to twelve months, in every field', () => {
+  const satz = SAETZE['nicht-vergleichbar'][1], ANDERS = { revenue: 'SalesRevenueNet', grossProfit: 'GrossProfitOther', operatingIncome: 'OperatingProfit', netIncome: 'ProfitLoss' };
+  // the firm gives the row another official name: the quarter stays, what joins it with others is empty
+  const umbenannt = (l, i) => nach((b) => { const z = b.firma.quarters[i][l]; z.concept = ANDERS[l]; for (const x of b.html[z.accn]) if (x.name === NAMEN[l] && x.von === z.start && x.bis === z.end) x.name = ANDERS[l]; for (const [a, h] of Object.entries(b.html)) if (a !== z.accn) b.html[a] = h.filter((x) => !(x.name === NAMEN[l] && x.von === z.start && x.bis === z.end)); }).karte;
+  for (const [n, l] of Object.entries(DE)) { const k = umbenannt(l, 1); assert.ok(k.quartale.at(-2)[n].wert !== null, n); assert.deepEqual([k.zwoelfMonate[n].wert, k.zwoelfMonate[n].grund], [null, satz], n); assert.ok(k.umsatzwachstum.wert !== null); }
+  const w = umbenannt('revenue', 4); assert.ok(w.quartale[3].umsatz.wert !== null); assert.deepEqual([w.umsatzwachstum.wert, w.umsatzwachstum.grund], [null, satz]); assert.ok(w.zwoelfMonate.umsatz.wert !== null);
+  // fourteen weeks against thirteen
+  const lang14 = nach((b) => { const z = b.firma.quarters[4].revenue; for (const h of Object.values(b.html)) for (const x of h) if (x.name === 'Revenues' && x.von === z.start && x.bis === z.end) x.von = '2025-06-24'; z.start = '2025-06-24'; }, false).karte;
+  assert.ok(lang14.quartale[3].umsatz.wert !== null); assert.deepEqual([lang14.umsatzwachstum.wert, lang14.umsatzwachstum.grund], [null, satz]);
+  // the same in the finished export, each other field put in the place of last year's revenue
+  const gut = baue(beispiel()).karte, klage = (f) => { const k = kopie(gut); f(k); return pruefeKarte(k).join(' | '); };
+  for (const n of ['bruttogewinn', 'betriebsergebnis', 'nettogewinn']) assert.match(klage((k) => { const a = k.quartale.at(-1).umsatz, f = k.quartale[3][n]; f.wert = Math.abs(f.wert); for (const b of f.belege) b.wert = Math.abs(b.wert); k.umsatzwachstum.belege = [...a.belege, ...f.belege]; k.umsatzwachstum.wert = (a.wert / f.wert - 1) * 100; }), /^Umsatzwachstum: [^|]*$/, n);
+  for (const n of Object.keys(DE)) assert.match(klage((k) => { for (const f of [k.quartale.at(-1)[n], k.zwoelfMonate[n], ...Object.entries(k.zwoelfMonate).filter(([m]) => /marge/.test(m)).map(([, f]) => f), k.umsatzwachstum]) for (const b of f.belege) if (b.bericht === k.quartale.at(-1)[n].belege[0].bericht && b.von === '2026-07-01' && b.name === `us-gaap:${NAMEN[DE[n]]}`) b.name = 'us-gaap:Other'; }), new RegExp(`zwölf Monate ${n}`), n);
 });
 
 test('the finished export: currency, periods and growth are held against the rows behind them', () => {
@@ -367,21 +382,24 @@ test('from the files of a run to the export', async () => {
   const gesperrt = netz(); gesperrt.b.lauf.usable = false; await assert.rejects(ausgeben({ lauf: laufOrdner(gesperrt.b), cik: CIK, berichte: ordner() }, gesperrt.laden), /nicht freigegeben/); assert.equal(gesperrt.gefragt.length, 0);
 });
 
-test('an amendment nobody can read leaves the older figure open, one without figures does not', async () => {
-  const mit = async (seiteVon, mehr = {}) => {
-    const n = netz(), z = n.b.firma.quarters[0].revenue, accn = `${CIK}-26-000999`; n.b.liste.push({ bericht: accn, form: '10-Q/A', eingereicht: '2026-12-01', periode: '2026-09-30', link: link(accn), ...mehr });
-    const m = netz({ ...n.b, html: { ...n.b.html, [accn]: [{ name: 'Revenues', zeile: 'Net sales', von: z.start, bis: z.end, wert: z.value - J }, { name: 'NetIncomeLoss', zeile: 'Net income', von: z.start, bis: z.end, wert: n.b.firma.quarters[0].netIncome.value }] } });
-    m.html[link(accn)] = seiteVon(m.html[link(accn)]); return (await ausgeben({ lauf: laufOrdner(m.b), cik: CIK, berichte: ordner() }, m.laden)).karte;
+test('an amendment leaves every older figure empty, until a regular report filed after it prints the period again', async () => {
+  const mit = async (mehr = {}, seiteVon = (h) => h, welches = 0) => {
+    const b = beispiel(), z = b.firma.quarters[welches].revenue, accn = `${CIK}-26-000999`; b.liste.push({ bericht: accn, form: '10-Q/A', eingereicht: '2026-12-01', periode: '2026-09-30', link: link(accn), ...mehr });
+    b.html[accn] = [{ name: 'Revenues', zeile: 'Net sales', von: z.start, bis: z.end, wert: z.value - J }, { name: 'NetIncomeLoss', zeile: 'Net income', von: '2026-07-01', bis: '2026-09-30', wert: b.firma.quarters[0].netIncome.value }];
+    const n = netz(b); n.html[link(accn)] = seiteVon(n.html[link(accn)]); return (await ausgeben({ lauf: laufOrdner(b), cik: CIK, berichte: ordner() }, n.laden)).karte;
   };
-  const neu = (k) => k.quartale.at(-1), satz = SAETZE['later-filing-not-understood'][1], ohneMarken = (h) => h.replace(/<\/?ix:nonFraction\b[^>]*>/gi, '');
-  assert.equal(neu(await mit((h) => h)).umsatz.grundArt, 'zwei-fassungen');
-  const form = await mit((h) => h.replace('num-dot-decimal', 'num-comma-decimal')); assert.deepEqual([neu(form).umsatz.wert, neu(form).umsatz.grund], [null, satz]); assert.ok(neu(form).nettogewinn.wert !== null); // only the amount it marks in an unknown form
-  for (const f of [ohneMarken, (h) => ohneMarken(h).replace('Net sales', 'Total revenues (Note 3)'), (h) => ohneMarken(h).replace('Net sales', 'Net loss'), () => '<html><body><table><tr><td>Income from operations</td><td>5,000</td></tr></table></body></html>']) assert.deepEqual([neu(await mit(f)).umsatz.wert, neu(await mit(f)).umsatz.grund], [null, satz]);
-  // it can only hold the periods it prints: a quarterly report its own and those of a year before, an annual report those of its three years
-  const k = await mit(ohneMarken), leer = k.quartale.filter((q) => q.umsatz.wert === null).map((q) => q.bis); assert.deepEqual(leer, ['2025-09-30', '2025-12-31', '2026-09-30']); // December is the year less the nine months to September
-  assert.deepEqual((await mit(ohneMarken, { form: '10-K/A', periode: '2025-12-31' })).quartale.filter((q) => q.umsatz.wert !== null).map((q) => q.bis), ['2026-03-31', '2026-06-30', '2026-09-30']);
-  assert.equal(fuellung(await mit(ohneMarken, { periode: '' })), 0); // period unknown: every older figure is open
-  const ohneZahlen = await mit(() => '<html><body><p>Our net sales grew. Directors:</p><table><tr><td>Name</td><td>Age</td></tr><tr><td>A. Person</td><td>61</td></tr></table></body></html>'); assert.equal(fuellung(ohneZahlen), 40);
+  const satz = SAETZE['later-amendment'][1], ohneMarken = (h) => h.replace(/<\/?ix:nonFraction\b[^>]*>/gi, '');
+  // what it changes is not asked: readable, unreadable, one row without its mark, in a sentence, an older quarter, no figure at all
+  const formen = [[], [ohneMarken], [(h) => h.replace('num-dot-decimal', 'num-comma-decimal')], [(h) => h.replace(/<ix:nonFraction\b[^>]*us-gaap:Revenues[^>]*>(.*?)<\/ix:nonFraction>/gis, '$1')], [(h) => h.replace(/<table>.*?<\/table>/s, '<p>Net sales are corrected to $53,639,000.</p>')], [(h) => h, 1], [ohneMarken, 1], [() => '<html><body><p>Item 11. Executive Compensation</p></body></html>']];
+  for (const f of formen) { const k = await mit({}, ...f); assert.equal(fuellung(k), 0); for (const q of k.quartale) assert.equal(q.umsatz.grund, satz); }
+  for (const mehr of [{ periode: '' }, { form: '10-K/A' }, { eingereicht: eingereicht(2026, 2) }]) assert.equal(fuellung(await mit(mehr)), 0); // period unknown; the same day is not after
+  // the June report amended in August: the September report prints its quarter and that of a year before once more, nothing else
+  const k = await mit({ periode: '2026-06-30', eingereicht: '2026-08-20' }, ohneMarken), da = k.quartale.filter((q) => q.umsatz.wert !== null);
+  assert.deepEqual(da.map((q) => q.bis), ['2025-09-30', '2026-09-30']); for (const q of da) for (const n of Object.keys(DE)) assert.deepEqual(q[n].belege.map((b) => b.bericht), [accnVon(2026, 2)]);
+  assert.ok(k.umsatzwachstum.wert !== null); assert.equal(k.zwoelfMonate.umsatz.wert, null); assert.equal(fuellung(k), 9);
+  const anders = nach((b) => { b.liste.push({ bericht: `${CIK}-26-000999`, form: '10-Q/A', eingereicht: '2026-08-20', periode: '2026-06-30', link: link(`${CIK}-26-000999`) }); b.html[`${CIK}-26-000999`] = []; b.html[accnVon(2026, 2)].find((x) => x.name === 'Revenues' && x.von === '2025-07-01').wert -= J; }).karte;
+  assert.deepEqual([anders.quartale[3].umsatz.wert, anders.quartale[3].umsatz.grund], [null, SAETZE['later-filing-prints-another-figure'][1]]); // printed again, but not as the reader has it
+  assert.equal(fuellung(await mit({ periode: '2024-03-31', eingereicht: '2024-06-01' })), 40); // long ago: nothing shown rests on it
 });
 
 test('the list of reports comes whole or not at all', async () => {
