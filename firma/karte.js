@@ -25,10 +25,11 @@ function posten(z) {
     if (z.terms?.length !== 2) return null;
     return z.terms.flatMap((t, i) => (t.parts ?? [{ ...t, val: t.value }]).map((p, j) => eins((i ? -1 : 1) * (j ? -1 : 1), t.concept, p.start, p.end, p.val, p.accn)));
   }
-  if (z.terms || (z.rows && z.parts)) return null;
+  if (z.terms || (z.rows && z.parts) || (!z.rows && / [+-] /.test(z.concept))) return null; // a sum of rows the reader does not list cannot be looked up
   if (['year-minus-9M', 'YTD-minus-YTD', 'year-minus-three-quarters'].includes(z.derivation)) return z.parts?.length > 1 ? z.parts.map((p, j) => eins(j ? -1 : 1, z.concept, p.start, p.end, p.val, p.accn)) : null;
   if (!['reported-3M', 'reported-year', 'printed-year'].includes(z.derivation) || z.parts) return null;
-  return z.rows ? z.rows.map((r) => eins(r.subtracted ? -1 : 1, r.concept, z.start, z.end, r.value, z.accn)) : [eins(1, z.concept, z.start, z.end, z.value, z.accn)];
+  // The reader gives a subtracted row as what it contributes: a loss of others printed as -81 stands there as 81.
+  return z.rows ? z.rows.map((r) => eins(r.subtracted ? -1 : 1, r.concept, z.start, z.end, r.subtracted ? -r.value : r.value, z.accn)) : [eins(1, z.concept, z.start, z.end, z.value, z.accn)];
 }
 
 /** own:Name is a name the firm made up itself, every other one is official. */
@@ -44,7 +45,9 @@ function belege(p, zeile, waehrung, { liste, seiten }) {
   const gemeint = (b) => gleicherName(b.name, p.name) && b.von === p.von && b.bis === p.bis && b.waehrung === waehrung;
   const stellen = seite.betraege.filter(gemeint), treffer = stellen.filter((b) => b.wert === p.wert);
   if (!treffer.length) return 'nicht-im-bericht';
-  const einheit = (b) => (num(b.genau) ? 10 ** -b.genau : 0), anders = (b) => Math.abs(b.wert - p.wert) > Math.max(einheit(b), einheit(treffer[0]));
+  const einheit = (b) => (num(b.genau) ? 10 ** -b.genau : 0);
+  // Another amount is another version, unless one of the two is only rounded more; then half its unit is no difference.
+  const anders = (b) => Math.abs(b.wert - p.wert) > (einheit(b) === einheit(treffer[0]) ? 0 : Math.max(einheit(b), einheit(treffer[0])) / 2);
   if (stellen.some(anders)) return 'printed-and-filed-figure-differ';
   // An annual report that marks a year's amount as the last quarter: the year itself is then missing on the page.
   if (/^10-K/.test(quelle.form) && tage(p.von, p.bis) < 120 && !seite.betraege.some((b) => gleicherName(b.name, p.name) && b.bis === p.bis && tage(b.von, b.bis) > 300 && b.wert !== p.wert)) return 'year-printed-as-a-quarter';

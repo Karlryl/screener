@@ -153,6 +153,8 @@ test('a later report with another figure for the same period empties the field, 
   assert.deepEqual([k.quartale.at(-2).umsatz.wert, k.quartale.at(-2).umsatz.grundArt, k.zwoelfMonate.umsatz.wert], [null, 'zwei-fassungen', null]);
   assert.equal(k.quartale.at(-2).nettogewinn.wert !== null, true);
   assert.equal(spaeter(echt - 2000, -3, { eingereicht: '2026-08-05' }).quartale.at(-2).umsatz.wert, null); // corrected on the same day
+  assert.equal(spaeter(echt - 1000).quartale.at(-2).umsatz.wert, null); // one printed unit is a difference too
+  assert.equal(spaeter(Math.round(echt / 1e6) * 1e6 + 1e6, -6).quartale.at(-2).umsatz.wert, null);
   assert.equal(spaeter(Math.round(echt / 1e6) * 1e6, -6).quartale.at(-2).umsatz.wert, echt); // the same, only rounded more
   assert.equal(spaeter(echt - 2000, -3, { eingereicht: '2026-08-04', form: '10-Q' }).quartale.at(-2).umsatz.wert, echt); // an older report does not overrule a newer one
 });
@@ -170,6 +172,17 @@ test('gross profit as revenue less cost is calculated again from both rows', () 
   }).karte.quartale.at(-1).bruttogewinn;
   assert.deepEqual([mit(0).wert, mit(0).art, mit(0).belege.map((b) => b.rechenzeichen)], [betrag('grossProfit', 2026, 2), 'gerechnet', ['+', '-']]);
   assert.equal(mit(1000).wert, null); assert.equal(mit(0, 1000).wert, null);
+});
+
+test('profit less the share of others is added up from the rows, a loss of others counts up', () => {
+  const mit = (aendere = () => {}) => nach((b) => {
+    const z = b.firma.quarters[0].netIncome, anteil = -81000, seiteB = b.html[z.accn], zeit = { von: z.start, bis: z.end };
+    b.html[z.accn] = seiteB.filter((x) => !(x.name === 'NetIncomeLoss' && x.von === z.start && x.bis === z.end)).concat({ name: 'ProfitLoss', zeile: 'Net loss', ...zeit, wert: z.value + anteil }, { name: 'NetIncomeLossAttributableToNoncontrollingInterest', zeile: 'Share of others', ...zeit, wert: anteil });
+    Object.assign(z, { concept: 'ProfitLoss + share-of-others', rows: [{ concept: 'ProfitLoss', value: z.value + anteil }, { concept: 'NetIncomeLossAttributableToNoncontrollingInterest', value: -anteil, subtracted: true }] }); aendere(z);
+  }).karte.quartale.at(-1).nettogewinn;
+  assert.deepEqual([mit().wert, mit().belege.map((b) => [b.rechenzeichen, b.wert])], [betrag('netIncome', 2026, 2), [['+', betrag('netIncome', 2026, 2) - 81000], ['-', -81000]]]);
+  assert.equal(mit((z) => { delete z.rows; }).grund, ALLGEMEIN[1]); // the report is not to blame
+  assert.equal(mit((z) => { z.rows[1].value *= -1; }).wert, null); assert.equal(mit((z) => { delete z.rows[1].subtracted; }).wert, null);
 });
 
 test('growth against the comparison the newest report prints itself', () => {

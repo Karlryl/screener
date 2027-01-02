@@ -21,12 +21,12 @@ Exit 0: written and checked. 1: refused, nothing written, an older export stays.
 Every field is one of two shapes, and no other field name is allowed:
 
 ```
-{ wert, einheit: "Geld"|"Prozent", waehrung: "USD"|null, von, bis, art: "gedruckt"|"gerechnet", belege: [
+{ wert, einheit: "Geld"|"Prozent", waehrung: "USD" and the like, null for percent, von, bis, art: "gedruckt"|"gerechnet", belege: [
     { rechenzeichen: "+"|"-", wert, von, bis, zeile, bericht, form, eingereicht, link } ] }
 { wert: null, einheit, waehrung, von, bis, grundArt, grund }
 ```
 
-- Amounts are full dollars. Percent is percent: 12.5 means 12.5 %.
+- Amounts are full units of the currency the report is in, never converted. Percent is percent: 12.5 means 12.5 %.
 - `belege` are the printed amounts behind the figure, each with the name of its row and the link to the report on sec.gov. For an amount they add up to it with their signs. For a margin come those of the profit, then those of the revenue; for growth those of the newest quarter, then those of the one before.
 - `grund` is a sentence in plain German, ready to be shown. `grundArt` is one of the reason words of `error-cases/pruefe.js`.
 - Empty is never 0. `pruefeKarte` in `karte.js` checks an export without the reader; a page can call it before it shows anything.
