@@ -54,10 +54,17 @@ function belege(p, zeile, waehrung, { liste, seiten }) {
   const spaeter = liste.filter((b) => b.bericht !== p.bericht && (b.eingereicht > quelle.eingereicht || (b.eingereicht === quelle.eingereicht && b.form.endsWith('/A'))));
   if (spaeter.some((b) => seiten[b.bericht].betraege.filter(gemeint).some(anders))) return 'later-filing-prints-another-figure';
   // A later report whose amounts cannot be read could hold another figure, and nobody would see it. An amendment without any figure cannot.
-  if (spaeter.some((b) => { const s = seiten[b.bericht]; return s.offen.some(gemeint) || (!s.betraege.length && (s.ungelesen || !b.form.endsWith('/A'))); })) return 'later-filing-not-understood';
+  if (spaeter.some((b) => { const s = seiten[b.bericht]; return s.offen.some(gemeint) || (!s.betraege.length && (s.ungelesen || !b.form.endsWith('/A')) && kannDrucken(b, p.bis)); })) return 'later-filing-not-understood';
   const gedruckt = treffer.map((b) => b.zeile).find(Boolean) ?? '';
   if (zeile === 'umsatz' && p.vorzeichen > 0 && /other income/i.test(gedruckt)) return 'total-includes-other-income';
   return { rechenzeichen: p.vorzeichen > 0 ? '+' : '-', wert: p.wert, waehrung, von: p.von, bis: p.bis, zeile: gedruckt, name: treffer[0].name, bericht: p.bericht, form: quelle.form, eingereicht: quelle.eingereicht, link: quelle.link };
+}
+
+/** Whether a report prints a period with this end: a quarterly one its own and that of a year before, an annual one those of its three years. Unknown counts as yes. */
+function kannDrucken({ form, periode }, bis) {
+  if (!istTag(periode ?? '')) return true;
+  const alt = tage(bis, periode);
+  return form.startsWith('10-K') ? alt > -10 && alt < 3 * 366 : Math.abs(alt) < 10 || Math.abs(alt - 365) < 10;
 }
 
 const summe = (liste) => liste.reduce((s, b) => s + (b.rechenzeichen === '+' ? b.wert : -b.wert), 0);

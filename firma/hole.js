@@ -23,8 +23,8 @@ async function abruf(url, kontakt = process.env.SEC_CONTACT) {
 /** One block of the register -> reports of the wanted kind. */
 function ausVerzeichnis(block, cik, seit, bis) {
   const n = block?.accessionNumber?.length;
-  if (!n || ['form', 'filingDate', 'primaryDocument'].some((f) => block[f]?.length !== n)) throw new Error('Das Verzeichnis der Berichte hat eine andere Form');
-  return block.accessionNumber.map((bericht, i) => ({ bericht, form: block.form[i], eingereicht: block.filingDate[i], link: `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${bericht.replace(/-/g, '')}/${block.primaryDocument[i]}` }))
+  if (!n || ['form', 'filingDate', 'primaryDocument', 'reportDate'].some((f) => block[f]?.length !== n)) throw new Error('Das Verzeichnis der Berichte hat eine andere Form');
+  return block.accessionNumber.map((bericht, i) => ({ bericht, form: block.form[i], eingereicht: block.filingDate[i], periode: block.reportDate[i], link: `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${bericht.replace(/-/g, '')}/${block.primaryDocument[i]}` }))
     .filter((b) => FORM.test(b.form) && b.eingereicht >= seit && b.eingereicht <= bis);
 }
 

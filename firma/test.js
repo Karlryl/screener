@@ -345,8 +345,8 @@ test('amounts are read as marked; what is not understood is left out', () => {
 // Fetching, with a stand-in for the SEC.
 function netz(b = beispiel()) {
   const gefragt = [], html = Object.fromEntries(b.liste.map((x) => [x.link, seite(b.html[x.bericht], { form: x.form })]));
-  const recent = { accessionNumber: [], form: [], filingDate: [], primaryDocument: [] };
-  for (const x of [...b.liste, { bericht: `${CIK}-26-000500`, form: '8-K', eingereicht: '2026-09-01' }]) { recent.accessionNumber.push(x.bericht); recent.form.push(x.form); recent.filingDate.push(x.eingereicht); recent.primaryDocument.push('bericht.htm'); }
+  const recent = { accessionNumber: [], form: [], filingDate: [], primaryDocument: [], reportDate: [] };
+  for (const x of [...b.liste, { bericht: `${CIK}-26-000500`, form: '8-K', eingereicht: '2026-09-01' }]) { recent.accessionNumber.push(x.bericht); recent.form.push(x.form); recent.filingDate.push(x.eingereicht); recent.primaryDocument.push('bericht.htm'); recent.reportDate.push(x.periode ?? ''); }
   return { b, html, gefragt, laden: async (url) => { gefragt.push(url); return Buffer.from(url.startsWith('https://data.sec.gov/') ? JSON.stringify({ filings: { recent, files: [] } }) : html[url]); } };
 }
 const ordner = () => fs.mkdtempSync(path.join(os.tmpdir(), 'firma-'));
@@ -364,8 +364,8 @@ test('from the files of a run to the export', async () => {
 });
 
 test('an amendment nobody can read leaves the older figure open, one without figures does not', async () => {
-  const mit = async (seiteVon) => {
-    const n = netz(), z = n.b.firma.quarters[0].revenue, accn = `${CIK}-26-000999`; n.b.liste.push({ bericht: accn, form: '10-Q/A', eingereicht: '2026-12-01', link: link(accn) });
+  const mit = async (seiteVon, mehr = {}) => {
+    const n = netz(), z = n.b.firma.quarters[0].revenue, accn = `${CIK}-26-000999`; n.b.liste.push({ bericht: accn, form: '10-Q/A', eingereicht: '2026-12-01', periode: '2026-09-30', link: link(accn), ...mehr });
     const m = netz({ ...n.b, html: { ...n.b.html, [accn]: [{ name: 'Revenues', zeile: 'Net sales', von: z.start, bis: z.end, wert: z.value - J }, { name: 'NetIncomeLoss', zeile: 'Net income', von: z.start, bis: z.end, wert: n.b.firma.quarters[0].netIncome.value }] } });
     m.html[link(accn)] = seiteVon(m.html[link(accn)]); return (await ausgeben({ lauf: laufOrdner(m.b), cik: CIK, berichte: ordner() }, m.laden)).karte;
   };
@@ -373,6 +373,10 @@ test('an amendment nobody can read leaves the older figure open, one without fig
   assert.equal(neu(await mit((h) => h)).umsatz.grundArt, 'zwei-fassungen');
   const form = await mit((h) => h.replace('num-dot-decimal', 'num-comma-decimal')); assert.deepEqual([neu(form).umsatz.wert, neu(form).umsatz.grund], [null, satz]); assert.ok(neu(form).nettogewinn.wert !== null); // only the amount it marks in an unknown form
   for (const f of [ohneMarken, (h) => ohneMarken(h).replace('Net sales', 'Total revenues (Note 3)'), (h) => ohneMarken(h).replace('Net sales', 'Net loss'), () => '<html><body><table><tr><td>Income from operations</td><td>5,000</td></tr></table></body></html>']) assert.deepEqual([neu(await mit(f)).umsatz.wert, neu(await mit(f)).umsatz.grund], [null, satz]);
+  // it can only hold the periods it prints: a quarterly report its own and those of a year before, an annual report those of its three years
+  const k = await mit(ohneMarken), leer = k.quartale.filter((q) => q.umsatz.wert === null).map((q) => q.bis); assert.deepEqual(leer, ['2025-09-30', '2025-12-31', '2026-09-30']); // December is the year less the nine months to September
+  assert.deepEqual((await mit(ohneMarken, { form: '10-K/A', periode: '2025-12-31' })).quartale.filter((q) => q.umsatz.wert !== null).map((q) => q.bis), ['2026-03-31', '2026-06-30', '2026-09-30']);
+  assert.equal(fuellung(await mit(ohneMarken, { periode: '' })), 0); // period unknown: every older figure is open
   const ohneZahlen = await mit(() => '<html><body><p>Our net sales grew. Directors:</p><table><tr><td>Name</td><td>Age</td></tr><tr><td>A. Person</td><td>61</td></tr></table></body></html>'); assert.equal(fuellung(ohneZahlen), 40);
 });
 
@@ -381,7 +385,7 @@ test('the list of reports comes whole or not at all', async () => {
   assert.equal(l.length, 11); assert.ok(l.every((b) => /^10-/.test(b.form)));
   assert.ok((await verzeichnis([CIK], '2024-01-01', '2026-10-01', n.laden)).every((b) => b.eingereicht <= '2026-10-01'));
   await assert.rejects(verzeichnis([CIK], '2024-01-01', STAND, async () => '{"filings":{"recent":{"accessionNumber":["x"],"form":[]}}}'), /andere Form/);
-  const aeltere = async (url) => Buffer.from(JSON.stringify(url.includes('submissions-001') ? { accessionNumber: [accnVon(2024, 0)], form: ['10-Q'], filingDate: ['2024-05-05'], primaryDocument: ['a.htm'] } : { filings: { recent: { accessionNumber: [accnVon(2026, 0)], form: ['10-Q'], filingDate: ['2026-05-05'], primaryDocument: ['a.htm'] }, files: [{ name: 'CIK1-submissions-001.json', filingFrom: '2020-01-01', filingTo: '2025-01-01' }] } }));
+  const aeltere = async (url) => Buffer.from(JSON.stringify(url.includes('submissions-001') ? { accessionNumber: [accnVon(2024, 0)], form: ['10-Q'], filingDate: ['2024-05-05'], primaryDocument: ['a.htm'], reportDate: [''] } : { filings: { recent: { accessionNumber: [accnVon(2026, 0)], form: ['10-Q'], filingDate: ['2026-05-05'], primaryDocument: ['a.htm'], reportDate: [''] }, files: [{ name: 'CIK1-submissions-001.json', filingFrom: '2020-01-01', filingTo: '2025-01-01' }] } }));
   assert.equal((await verzeichnis([CIK], '2024-01-01', STAND, aeltere)).length, 2);
 });
 
