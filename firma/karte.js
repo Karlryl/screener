@@ -108,6 +108,7 @@ function karte({ lauf, firma, aktien, berichte }) {
     if (!z || z.value === null || z.value === undefined || z.derivation !== 'sum-of-four-quarters') return [n, geld(z, n, null, ende, JAHR)];
     const vier = neueste.slice(0, 4).map((q) => q[n]);
     if (vier.length < 4 || vier.some((v) => v.wert === null)) return [n, leer('teil-nicht-belegt', 'Geld', null, ende)];
+    if (!gleicheZeilen(vier)) return [n, leer('nicht-vergleichbar', 'Geld', null, ende)];
     const schliesst = vier.every((v, i) => !i || tage(v.bis, vier[i - 1].von) === 1);
     return [n, schliesst && z.end === ende && z.start === vier[3].von && z.unit === waehrung && nah(vier.reduce((s, v) => s + v.wert, 0), z.value) ? voll(z.value, 'Geld', z.start, z.end, vier.flatMap((v) => v.belege)) : leer('rechnung-falsch', 'Geld', null, ende)];
   }));
@@ -128,6 +129,7 @@ function karte({ lauf, firma, aktien, berichte }) {
     if (!num(g?.value)) return leer(g?.reason, 'Prozent', null, ende);
     const davor = vorjahr();
     if (!davor || davor.wert === null || jetzt.wert === null) return leer('teil-nicht-belegt', 'Prozent', null, ende);
+    if (!wieVorjahr(jetzt, davor)) return leer('nicht-vergleichbar', 'Prozent', null, ende);
     const abstand = tage(davor.bis, jetzt.bis);
     return davor.wert > 0 && abstand > 340 && abstand < 390 && g.unit === '%' && g.end === ende && nah((jetzt.wert / davor.wert - 1) * 100, g.value) ? voll(g.value, 'Prozent', jetzt.von, ende, [...jetzt.belege, ...davor.belege]) : leer('rechnung-falsch', 'Prozent', null, ende);
   };
@@ -150,6 +152,11 @@ function zeitraum(liste) {
   return von ? { von, bis } : null;
 }
 const zeitraumPasst = (liste, von, bis, laenge) => { const z = zeitraum(liste); return z?.von === von && z.bis === bis && tage(von, bis) >= laenge[0] && tage(von, bis) <= laenge[1]; };
+
+/** Figures of several periods may be held against each other or added up only when the same official rows stand behind each, in one currency. For every field. */
+const gleicheZeilen = (felder) => new Set(felder.map((f) => JSON.stringify([...new Set(f.belege.map((b) => `${b.name} ${b.waehrung}`))].sort()))).size === 1;
+/** Against a year ago also the length has to be the same: 90 and 92 days are, thirteen and fourteen weeks are not. */
+const wieVorjahr = (jetzt, davor) => gleicheZeilen([jetzt, davor]) && Math.abs(tage(jetzt.von, jetzt.bis) - tage(davor.von, davor.bis)) <= 3;
 
 const FELD_LEER = ['wert', 'einheit', 'waehrung', 'von', 'bis', 'grundArt', 'grund'], FELD_VOLL = ['wert', 'einheit', 'waehrung', 'von', 'bis', 'art', 'belege'];
 const BELEG = ['rechenzeichen', 'wert', 'waehrung', 'von', 'bis', 'zeile', 'name', 'bericht', 'form', 'eingereicht', 'link'];
@@ -188,6 +195,7 @@ function pruefeKarte(k) {
     if (!z[n]?.belege?.length) continue;
     // either the four newest quarters of this page, or amounts of a whole year
     const vier = k.quartale.slice(-4).map((q) => q[n]), ausVier = vier.length === 4 && vier.every((v, i) => v.belege && (!i || tage(vier[i - 1].bis, v.von) === 1)) && gleich(z[n].belege, [...vier].reverse().flatMap((v) => v.belege));
+    if (ausVier && !gleicheZeilen(vier)) sag(`zwölf Monate ${n}`, 'nicht viermal dieselbe Zeile');
     if (ausVier ? z[n].von !== vier[0].von : !zeitraumPasst(z[n].belege, z[n].von, z[n].bis, JAHR)) sag(`zwölf Monate ${n}`, 'Zeitraum passt nicht zu den Belegen');
   }
   for (const [n, [, zaehler]] of Object.entries(MARGEN)) {
@@ -199,7 +207,7 @@ function pruefeKarte(k) {
   feld('Umsatzwachstum', w, 'Prozent', ende);
   if (w?.wert != null) {
     const n = jetzt?.belege?.length ?? 0, davor = w.belege?.slice(n) ?? [], zeit = davor.length ? zeitraum(davor) : null, abstand = zeit ? tage(zeit.bis, ende) : 0;
-    if (!(n && w.von === jetzt.von && gleich(w.belege.slice(0, n), jetzt.belege) && zeit && zeitraumPasst(davor, zeit.von, zeit.bis, QUARTAL) && abstand > 340 && abstand < 390 && summe(davor) > 0 && nah((jetzt.wert / summe(davor) - 1) * 100, w.wert))) sag('Umsatzwachstum', 'ergibt sich nicht aus den Beträgen');
+    if (!(n && w.von === jetzt.von && gleich(w.belege.slice(0, n), jetzt.belege) && zeit && zeitraumPasst(davor, zeit.von, zeit.bis, QUARTAL) && wieVorjahr(jetzt, { ...zeit, belege: davor }) && abstand > 340 && abstand < 390 && summe(davor) > 0 && nah((jetzt.wert / summe(davor) - 1) * 100, w.wert))) sag('Umsatzwachstum', 'ergibt sich nicht aus den Beträgen');
   }
   if (waehrungen.size > 1) sag('Karte', 'Währung nicht einheitlich');
   return klagen;

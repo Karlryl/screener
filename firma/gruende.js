@@ -61,6 +61,7 @@ const SAETZE = {
   // found by this program when it holds the figure against the report
   'nicht-im-bericht': [N, 'Der genannte Bericht druckt diese Zahl so nicht.'],
   'rechnung-falsch': [N, 'Die Zahl ergibt sich nicht aus den Beträgen, aus denen sie berechnet sein soll.'],
+  'nicht-vergleichbar': [N, 'Die Berichte nennen dafür nicht dieselbe Zeile oder nicht gleich lange Zeiträume. Der Vergleich wäre nicht sicher.'],
   'teil-nicht-belegt': [N, 'Ein Betrag, aus dem diese Zahl berechnet wird, ist nicht belegt.'],
 };
 
