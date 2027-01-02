@@ -245,6 +245,10 @@ test('the finished export: currency, periods and growth are held against the row
   assert.match(klage((k) => { neu(k).umsatz.waehrung = 'CAD'; neu(k).umsatz.belege[0].waehrung = 'CAD'; }), /Währung/);
   assert.match(klage((k) => { neu(k).umsatz.von = '2020-01-01'; }), /Zeitraum/); assert.match(klage((k) => { neu(k).umsatz.von = '2026-07-02'; }), /Zeitraum/); assert.match(klage((k) => { k.zwoelfMonate.umsatz.von = '2025-09-30'; }), /Zeitraum/); assert.match(klage((k) => { k.zwoelfMonate.bruttomarge.von = '2025-09-30'; }), /Zeitraum|Marge/);
   assert.match(klage((k) => { const f = k.quartale[4].umsatz; f.belege[1].bis = '2025-06-30'; }), /Zeitraum/); assert.match(klage((k) => { k.zwoelfMonate.nettomarge.belege.reverse(); }), /Marge/);
+  // the oldest quarter is in no sum, so only its own check can speak
+  const alt = (f) => klage((k) => { const z = k.quartale[0].umsatz; f(z); z.wert = z.belege.reduce((x, b) => x + (b.rechenzeichen === '+' ? b.wert : -b.wert), 0); }), nurAlt = /^2024-12-31 umsatz: Zeitraum passt nicht zu den Belegen$/;
+  assert.match(alt((z) => { z.von = '2024-10-02'; }), nurAlt); assert.match(alt((z) => { z.belege[1].rechenzeichen = '+'; }), nurAlt); assert.match(alt((z) => { z.belege.push({ ...z.belege[1], name: 'us-gaap:CostOfRevenue' }); }), nurAlt); // nine months of cost against three of revenue
+  assert.match(klage((k) => { k.umsatzwachstum.belege[0].zeile = 'Other row'; }), /^Umsatzwachstum/);
   assert.match(klage((k) => { const f = k.quartale[4].umsatz; f.belege.push({ ...f.belege[1] }); f.wert -= f.belege[1].wert; }), /Zeitraum/);
 });
 
