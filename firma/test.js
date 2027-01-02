@@ -272,10 +272,10 @@ test('a row that is taken off in one quarter and added in another is not the sam
     // the same turned in the finished export, with every sum right
     const q = gut.quartale.at(-1)[n]; q.belege[1].rechenzeichen = '+'; q.wert = 120 * J;
     const z = gut.zwoelfMonate[n]; z.belege[1].rechenzeichen = '+'; z.wert = 360 * J;
-    assert.match(pruefeKarte(gut).join(' | '), new RegExp(`zwölf Monate ${n}: nicht viermal dieselbe Zeile`));
+    assert.match(pruefeKarte(gut).join(' | '), new RegExp(`zwölf Monate ${n}: nicht viermal dieselbe Zeile`)); assert.throws(() => zeige(gut), /zwölf Monate/);
   }
   for (const i of [0, 4]) assert.deepEqual([mit('revenue', i).umsatzwachstum.wert, mit('revenue', i).umsatzwachstum.grund], [null, satz]);
-  const k = kopie(mit('revenue', -1)), w = k.umsatzwachstum; w.belege[3].rechenzeichen = '+'; w.wert = (80 / 120 - 1) * 100; assert.match(pruefeKarte(k).join(), /^Umsatzwachstum: [^,]*$/);
+  const k = kopie(mit('revenue', -1)), w = k.umsatzwachstum; w.belege[3].rechenzeichen = '+'; w.wert = (80 / 120 - 1) * 100; assert.match(pruefeKarte(k).join(), /^Umsatzwachstum: [^,]*$/); assert.throws(() => zeige(k), /Umsatzwachstum/);
 });
 
 test('four quarters that are together longer than a year are not twelve months', () => {
