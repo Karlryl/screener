@@ -7,3 +7,4 @@ cd "$(dirname "$0")"
 
 "${PYTHON:-python3}" -B gate/run_tests.py gate
 "${NODE:-node}" error-cases/laufe.js error-cases/test.js
+"${NODE:-node}" error-cases/laufe.js firma/test.js
