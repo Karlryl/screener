@@ -460,6 +460,13 @@ test('behind the tap stands the exact amount of the export, and every view says 
   for (const klasse of ['.probe', '.tafel .marke']) assert.match(s, new RegExp(`\\${klasse}\\{[^}]*position:sticky;top:`)); // stays in sight while scrolling
 });
 
+test('a loss stands with its minus already before the tap', () => {
+  const k = baue(beispiel()).karte, s = zeige(k), knopf = (id) => ohneZeichen(s.match(new RegExp(`<button[^>]*popovertarget="${id}"[^>]*>(.*?)</button>`, 's'))[1]);
+  assert.ok(k.quartale.at(-1).nettogewinn.wert < 0 && k.zwoelfMonate.nettomarge.wert < 0);
+  for (const id of ['q-2026-09-30-nettogewinn', 'z-nettogewinn', 'z-nettomarge']) assert.match(knopf(id), /^\u2212\d/, id);
+  assert.match(knopf('q-2026-09-30-umsatz'), /^\d/);
+});
+
 test('no column lies over a figure: half a number would read as another one', () => {
   const s = zeige(baue(beispiel()).karte); assert.doesNotMatch(s, /position:sticky;left/);
   assert.match(s, /@media\(max-width:52rem\)\{thead\{display:none\}tr\{display:grid;/); // on a phone each quarter is a block, with the name over each figure
