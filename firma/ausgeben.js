@@ -26,11 +26,10 @@ async function ausgeben({ lauf: ordner, cik, berichte: ablage = path.join(__dirn
   if (firma.status === 'ok' && lauf.usable === true) {
     const aeltestes = firma.quarters.slice(0, 8).at(-1).end, seit = new Date(Date.parse(aeltestes) - 300 * TAG).toISOString().slice(0, 10); // the nine months taken off a year were filed before it
     const liste = await hole.verzeichnis(nummern(firma), seit, lauf.asOf, laden), texte = await hole.seiten(liste, ablage, laden);
-    // an amendment that only adds pages without figures marks no amount; it cannot contradict one either
-    const gelesen = liste.map((b) => [b, liesBericht(texte[b.bericht])]).filter(([b, s]) => s.betraege.length || !b.form.endsWith('/A'));
-    const fremd = gelesen.find(([, s]) => s.betraege.length && !s.ciks.some((c) => nummern(firma).includes(c)));
+    const gelesen = liste.map((b) => [b, liesBericht(texte[b.bericht])]);
+    const fremd = gelesen.find(([, s]) => (s.betraege.length || s.ciks.length) && !s.ciks.some((c) => nummern(firma).includes(c)));
     if (fremd) throw new Error(`Bericht ${fremd[0].bericht} gehört laut Deckblatt einer anderen Firma`);
-    berichte = { liste: gelesen.map(([b]) => b), seiten: Object.fromEntries(gelesen.map(([b, s]) => [b.bericht, s])) };
+    berichte = { liste, seiten: Object.fromEntries(gelesen.map(([b, s]) => [b.bericht, s])) };
   }
   return karte({ lauf, firma, aktien, berichte });
 }

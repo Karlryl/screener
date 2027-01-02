@@ -230,6 +230,25 @@ test('every reason is a German sentence and no code of the reader reaches the ex
   assert.ok(!JSON.stringify(k).includes('brand-new')); assert.deepEqual(unbekannt, ['brand-new-code:more']);
 });
 
+test('no amount is taken off twice, nor put in twice', () => {
+  const mit = (f) => nach((b) => { const z = b.firma.quarters[3].revenue; f(z); z.value = z.parts.reduce((s, p, i) => s + (i ? -p.val : p.val), 0); }, true).karte.quartale.at(-4).umsatz;
+  assert.ok(mit(() => {}).wert > 0);
+  assert.equal(mit((z) => { z.parts.push({ ...z.parts[1] }); }).wert, null); assert.equal(mit((z) => { z.parts.push({ ...z.parts[0] }); }).wert, null);
+  const doppelt = nach((b) => { const z = b.firma.quarters[0].netIncome; z.rows = [1, 2].map(() => ({ concept: 'NetIncomeLoss', value: z.value })); z.value *= 2; }, true).karte;
+  assert.equal(doppelt.quartale.at(-1).nettogewinn.wert, null);
+});
+
+test('the finished export: currency, periods and growth are held against the rows behind them', () => {
+  const gut = baue(beispiel()).karte, klage = (f) => { const k = kopie(gut); f(k); return pruefeKarte(k).join(' | '); }, neu = (k) => k.quartale.at(-1);
+  assert.match(klage((k) => { k.umsatzwachstum.wert = 999; }), /Umsatzwachstum/); assert.match(klage((k) => { k.umsatzwachstum.belege.pop(); }), /Umsatzwachstum/); assert.match(klage((k) => { k.umsatzwachstum.von = '2026-06-01'; }), /Umsatzwachstum/);
+  assert.match(klage((k) => { Object.assign(k.umsatzwachstum, { wert: (neu(k).umsatz.wert / k.quartale[4].umsatz.wert - 1) * 100, belege: [...neu(k).umsatz.belege, ...k.quartale[4].umsatz.belege] }); }), /Umsatzwachstum/); // correct sum, but not the quarter of a year ago
+  assert.match(klage((k) => { neu(k).umsatz.waehrung = 'CAD'; }), /Währung/); assert.match(klage((k) => { for (const q of k.quartale) for (const n of Object.keys(DE)) q[n].waehrung = 'CAD'; for (const n of Object.keys(DE)) k.zwoelfMonate[n].waehrung = 'CAD'; }), /Währung/);
+  assert.match(klage((k) => { neu(k).umsatz.waehrung = 'CAD'; neu(k).umsatz.belege[0].waehrung = 'CAD'; }), /Währung/);
+  assert.match(klage((k) => { neu(k).umsatz.von = '2020-01-01'; }), /Zeitraum/); assert.match(klage((k) => { neu(k).umsatz.von = '2026-07-02'; }), /Zeitraum/); assert.match(klage((k) => { k.zwoelfMonate.umsatz.von = '2025-09-30'; }), /Zeitraum/); assert.match(klage((k) => { k.zwoelfMonate.bruttomarge.von = '2025-09-30'; }), /Zeitraum|Marge/);
+  assert.match(klage((k) => { const f = k.quartale[4].umsatz; f.belege[1].bis = '2025-06-30'; }), /Zeitraum/); assert.match(klage((k) => { k.zwoelfMonate.nettomarge.belege.reverse(); }), /Marge/);
+  assert.match(klage((k) => { const f = k.quartale[4].umsatz; f.belege.push({ ...f.belege[1] }); f.wert -= f.belege[1].wert; }), /Zeitraum/);
+});
+
 test('the check of the finished export finds every later change', () => {
   const gut = baue(beispiel()).karte, schlecht = (f) => { const k = kopie(gut); f(k); return pruefeKarte(k).length > 0; };
   const z = (k) => k.quartale.at(-1).umsatz, m = (k) => k.zwoelfMonate.bruttomarge;
@@ -343,6 +362,19 @@ test('from the files of a run to the export', async () => {
   const fremd = netz(); fremd.html[fremd.b.liste.at(-1).link] = seite(fremd.b.html[fremd.b.liste.at(-1).bericht], { cik: '0000000005' });
   await assert.rejects(ausgeben({ ...o, berichte: ordner() }, fremd.laden), /anderen Firma/);
   const gesperrt = netz(); gesperrt.b.lauf.usable = false; await assert.rejects(ausgeben({ lauf: laufOrdner(gesperrt.b), cik: CIK, berichte: ordner() }, gesperrt.laden), /nicht freigegeben/); assert.equal(gesperrt.gefragt.length, 0);
+});
+
+test('an amendment nobody can read leaves the older figure open, one without figures does not', async () => {
+  const mit = async (seiteVon) => {
+    const n = netz(), z = n.b.firma.quarters[0].revenue, accn = `${CIK}-26-000999`; n.b.liste.push({ bericht: accn, form: '10-Q/A', eingereicht: '2026-12-01', link: link(accn) });
+    const m = netz({ ...n.b, html: { ...n.b.html, [accn]: [{ name: 'Revenues', zeile: 'Net sales', von: z.start, bis: z.end, wert: z.value - J }, { name: 'NetIncomeLoss', zeile: 'Net income', von: z.start, bis: z.end, wert: n.b.firma.quarters[0].netIncome.value }] } });
+    m.html[link(accn)] = seiteVon(m.html[link(accn)]); return (await ausgeben({ lauf: laufOrdner(m.b), cik: CIK, berichte: ordner() }, m.laden)).karte;
+  };
+  const neu = (k) => k.quartale.at(-1), satz = SAETZE['later-filing-not-understood'][1], ohneMarken = (h) => h.replace(/<\/?ix:nonFraction\b[^>]*>/gi, '');
+  assert.equal(neu(await mit((h) => h)).umsatz.grundArt, 'zwei-fassungen');
+  const form = await mit((h) => h.replace('num-dot-decimal', 'num-comma-decimal')); assert.deepEqual([neu(form).umsatz.wert, neu(form).umsatz.grund], [null, satz]); assert.ok(neu(form).nettogewinn.wert !== null); // only the amount it marks in an unknown form
+  for (const f of [ohneMarken, (h) => ohneMarken(h).replace('Net sales', 'Total revenues (Note 3)'), (h) => ohneMarken(h).replace('Net sales', 'Net loss'), () => '<html><body><table><tr><td>Income from operations</td><td>5,000</td></tr></table></body></html>']) assert.deepEqual([neu(await mit(f)).umsatz.wert, neu(await mit(f)).umsatz.grund], [null, satz]);
+  const ohneZahlen = await mit(() => '<html><body><p>Our net sales grew. Directors:</p><table><tr><td>Name</td><td>Age</td></tr><tr><td>A. Person</td><td>61</td></tr></table></body></html>'); assert.equal(fuellung(ohneZahlen), 40);
 });
 
 test('the list of reports comes whole or not at all', async () => {

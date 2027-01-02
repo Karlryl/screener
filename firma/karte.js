@@ -7,8 +7,7 @@
  * Fields are written one by one; nothing of a reader's cell is copied as a whole, because emptied cells keep the amount they lost.
  */
 const { grundZu, SAETZE, ALLGEMEIN } = require('./gruende.js');
-const { keineHandwerte } = require('../error-cases/waechter.js');
-const FORMAT = 1, QUARTALE = 8;
+const FORMAT = 1, QUARTALE = 8, QUARTAL = [75, 120], JAHR = [350, 380];
 const ZEILEN = { umsatz: 'revenue', bruttogewinn: 'grossProfit', betriebsergebnis: 'operatingIncome', nettogewinn: 'netIncome' };
 const MARGEN = { bruttomarge: ['gross', 'bruttogewinn'], betriebsmarge: ['operating', 'betriebsergebnis'], nettomarge: ['net', 'nettogewinn'] };
 const ACCN = /^\d{10}-\d\d-\d{6}$/, TAG = /^\d{4}-\d\d-\d\d$/, FORM = /^10-(Q|K|KT|QT)(\/A)?$/;
@@ -54,11 +53,11 @@ function belege(p, zeile, waehrung, { liste, seiten }) {
   // Any later report counts, also one the reader does not name.
   const spaeter = liste.filter((b) => b.bericht !== p.bericht && (b.eingereicht > quelle.eingereicht || (b.eingereicht === quelle.eingereicht && b.form.endsWith('/A'))));
   if (spaeter.some((b) => seiten[b.bericht].betraege.filter(gemeint).some(anders))) return 'later-filing-prints-another-figure';
-  // A later report that marks nothing (the first one of a new firm may) could hold another figure, and nobody would see it.
-  if (spaeter.some((b) => !seiten[b.bericht].betraege.length)) return 'later-filing-not-understood';
+  // A later report whose amounts cannot be read could hold another figure, and nobody would see it. An amendment without any figure cannot.
+  if (spaeter.some((b) => { const s = seiten[b.bericht]; return s.offen.some(gemeint) || (!s.betraege.length && (s.ungelesen || !b.form.endsWith('/A'))); })) return 'later-filing-not-understood';
   const gedruckt = treffer.map((b) => b.zeile).find(Boolean) ?? '';
   if (zeile === 'umsatz' && p.vorzeichen > 0 && /other income/i.test(gedruckt)) return 'total-includes-other-income';
-  return { rechenzeichen: p.vorzeichen > 0 ? '+' : '-', wert: p.wert, von: p.von, bis: p.bis, zeile: gedruckt, bericht: p.bericht, form: quelle.form, eingereicht: quelle.eingereicht, link: quelle.link };
+  return { rechenzeichen: p.vorzeichen > 0 ? '+' : '-', wert: p.wert, waehrung, von: p.von, bis: p.bis, zeile: gedruckt, name: treffer[0].name, bericht: p.bericht, form: quelle.form, eingereicht: quelle.eingereicht, link: quelle.link };
 }
 
 const summe = (liste) => liste.reduce((s, b) => s + (b.rechenzeichen === '+' ? b.wert : -b.wert), 0);
@@ -92,16 +91,16 @@ function karte({ lauf, firma, aktien, berichte }) {
     if (z.end !== bis || !istTag(z.start) || tage(z.start, z.end) < laenge[0] || tage(z.start, z.end) > laenge[1]) return leer('quarter-not-derivable', 'Geld', von, bis);
     const liste2 = teile.map((p) => belege(p, name, waehrung, berichte)), fehler = liste2.find((b) => typeof b === 'string');
     if (fehler) return leer(fehler, 'Geld', z.start, bis);
-    return zeitraumStimmt(liste2, z.start, z.end) && nah(summe(liste2), z.value) ? voll(z.value, 'Geld', z.start, z.end, liste2) : leer('rechnung-falsch', 'Geld', z.start, bis);
+    return zeitraumPasst(liste2, z.start, z.end, laenge) && nah(summe(liste2), z.value) ? voll(z.value, 'Geld', z.start, z.end, liste2) : leer('rechnung-falsch', 'Geld', z.start, bis);
   };
   const quelle = firma.quarters.slice(0, QUARTALE);
   if (quelle.some((q, i) => !istTag(q.end) || (i && q.end >= quelle[i - 1].end))) throw new Error('Die Quartale stehen nicht in der erwarteten Reihenfolge');
-  const quartal = (q) => { const von = Object.values(ZEILEN).map((l) => q[l]?.start).find(Boolean) ?? null; return { bis: q.end, ...Object.fromEntries(Object.entries(ZEILEN).map(([n, l]) => [n, geld(q[l], n, von, q.end, [75, 120])])) }; };
+  const quartal = (q) => { const von = Object.values(ZEILEN).map((l) => q[l]?.start).find(Boolean) ?? null; return { bis: q.end, ...Object.fromEntries(Object.entries(ZEILEN).map(([n, l]) => [n, geld(q[l], n, von, q.end, QUARTAL)])) }; };
   const neueste = quelle.map(quartal), ende = neueste[0]?.bis ?? null;
 
   const zwoelf = Object.fromEntries(Object.entries(ZEILEN).map(([n, l]) => {
     const z = firma.derived?.ttm?.[l];
-    if (!z || z.value === null || z.value === undefined || z.derivation !== 'sum-of-four-quarters') return [n, geld(z, n, null, ende, [350, 380])];
+    if (!z || z.value === null || z.value === undefined || z.derivation !== 'sum-of-four-quarters') return [n, geld(z, n, null, ende, JAHR)];
     const vier = neueste.slice(0, 4).map((q) => q[n]);
     if (vier.length < 4 || vier.some((v) => v.wert === null)) return [n, leer('teil-nicht-belegt', 'Geld', null, ende)];
     const schliesst = vier.every((v, i) => !i || tage(v.bis, vier[i - 1].von) === 1);
@@ -118,7 +117,7 @@ function karte({ lauf, firma, aktien, berichte }) {
   const vorjahr = () => {
     if (g.derivation === 'against-year-ago') return neueste.find((q) => q.bis === g.priorEnd)?.umsatz;
     const [a, b] = g.parts ?? [], v = firma.comparison?.revenue; // both quarters as the newest report prints them side by side
-    return g.derivation === 'against-own-comparison' && a?.val === jetzt.wert && v?.value === b?.val && v?.end === b?.end ? geld(v, 'umsatz', v.start, v.end, [75, 120]) : undefined;
+    return g.derivation === 'against-own-comparison' && a?.val === jetzt.wert && v?.value === b?.val && v?.end === b?.end ? geld(v, 'umsatz', v.start, v.end, QUARTAL) : undefined;
   };
   const wachstum = () => {
     if (!num(g?.value)) return leer(g?.reason, 'Prozent', null, ende);
@@ -130,17 +129,25 @@ function karte({ lauf, firma, aktien, berichte }) {
   return fertig(neueste.reverse(), zwoelf, wachstum());
 }
 
-/** The periods of the parts add up to the period of the figure: day by day, each counted with its sign. */
-function zeitraumStimmt(liste, von, bis) {
-  const name = (b) => `${b.von}/${b.bis}`, lang = liste.filter((b) => b.rechenzeichen === '+').sort((a, b) => tage(b.von, b.bis) - tage(a.von, a.bis))[0];
-  if (liste.every((b) => b.von === von && b.bis === bis)) return true;
-  // otherwise one long period less the ones before: they start together and end the day before the figure starts
-  const kurz = [...new Set(liste.map(name))].filter((n) => n !== name(lang)).sort().map((n) => n.split('/'));
-  return lang?.bis === bis && kurz.length > 0 && kurz[0][0] === lang.von && kurz.every(([v], i) => !i || tage(kurz[i - 1][1], v) === 1) && tage(kurz.at(-1)[1], von) === 1;
+/**
+ * The one period the amounts add up to, or null. Each row of the report (by its official name) counts by itself and has to give the same period:
+ * either one amount, or a long period less shorter ones that begin with it and follow each other without a gap. No amount counts twice.
+ */
+function zeitraum(liste) {
+  const ergebnis = new Set();
+  for (const name of new Set(liste.map((b) => b.name))) {
+    const [lang, ...kurz] = liste.filter((b) => b.name === name).sort((a, b) => a.von.localeCompare(b.von) || b.bis.localeCompare(a.bis));
+    let von = lang.von;
+    for (const k of kurz) { if (k.rechenzeichen === lang.rechenzeichen || k.von !== von || k.bis >= lang.bis) return null; von = new Date(Date.parse(k.bis) + 86400000).toISOString().slice(0, 10); }
+    ergebnis.add(`${von}/${lang.bis}`);
+  }
+  const [von, bis] = ergebnis.size === 1 ? [...ergebnis][0].split('/') : [];
+  return von ? { von, bis } : null;
 }
+const zeitraumPasst = (liste, von, bis, laenge) => { const z = zeitraum(liste); return z?.von === von && z.bis === bis && tage(von, bis) >= laenge[0] && tage(von, bis) <= laenge[1]; };
 
 const FELD_LEER = ['wert', 'einheit', 'waehrung', 'von', 'bis', 'grundArt', 'grund'], FELD_VOLL = ['wert', 'einheit', 'waehrung', 'von', 'bis', 'art', 'belege'];
-const BELEG = ['rechenzeichen', 'wert', 'von', 'bis', 'zeile', 'bericht', 'form', 'eingereicht', 'link'];
+const BELEG = ['rechenzeichen', 'wert', 'waehrung', 'von', 'bis', 'zeile', 'name', 'bericht', 'form', 'eingereicht', 'link'];
 const KOPF = ['format', 'cik', 'name', 'kuerzel', 'stand', 'quartale', 'zwoelfMonate', 'umsatzwachstum'];
 const genau = (x, felder) => x !== null && typeof x === 'object' && JSON.stringify(Object.keys(x).sort()) === JSON.stringify([...felder].sort());
 const DEUTSCH = new Map([...Object.values(SAETZE), ALLGEMEIN].map(([art, satz]) => [satz, art]));
@@ -148,32 +155,49 @@ const DEUTSCH = new Map([...Object.values(SAETZE), ALLGEMEIN].map(([art, satz]) 
 /** Checks an export on its own, without the reader: for this program before it writes and for the page before it shows. @returns {string[]} complaints, empty means fine */
 function pruefeKarte(k) {
   if (!genau(k, k?.grund === undefined ? KOPF : [...KOPF, 'grundArt', 'grund'])) return ['Die Karte hat nicht die vereinbarten Felder'];
-  const klagen = [], zahlen = [], sag = (wo, was) => klagen.push(`${wo}: ${was}`);
+  const klagen = [], waehrungen = new Set(), sag = (wo, was) => klagen.push(`${wo}: ${was}`);
   if (k.format !== FORMAT || !/^\d{10}$/.test(k.cik) || !k.name.trim() || !istTag(k.stand) || !Array.isArray(k.kuerzel)) sag('Kopf', 'unvollständig');
   if (k.grund !== undefined && (DEUTSCH.get(k.grund) !== k.grundArt || k.quartale.length)) sag('Kopf', 'Grund passt nicht');
   const feld = (wo, f, einheit, bis) => {
     if (!genau(f, f?.wert === null ? FELD_LEER : FELD_VOLL)) return sag(wo, 'nicht die vereinbarten Felder');
     if (f.einheit !== einheit || (einheit === 'Geld' ? f.waehrung !== null && !/^[A-Z]{3}$/.test(f.waehrung) : f.waehrung !== null)) sag(wo, 'Einheit oder Währung falsch');
     if (f.bis !== bis || (f.von !== null && !(istTag(f.von) && f.von < f.bis))) sag(wo, 'Zeitraum falsch');
+    if (f.waehrung) waehrungen.add(f.waehrung);
     if (f.wert === null) { if (DEUTSCH.get(f.grund) !== f.grundArt) sag(wo, 'leer ohne gültigen Grund'); return undefined; }
     if (!num(f.wert) || f.von === null || (einheit === 'Geld' && !f.waehrung) || !Array.isArray(f.belege) || !f.belege.length) return sag(wo, 'Zahl ohne Beleg, Zeitraum oder Währung');
     for (const b of f.belege) {
-      if (!genau(b, BELEG) || !num(b.wert) || !['+', '-'].includes(b.rechenzeichen) || !istTag(b.von) || !istTag(b.bis) || !FORM.test(b.form) || !istTag(b.eingereicht) || b.eingereicht <= b.bis || b.eingereicht > k.stand || !ACCN.test(b.bericht) || LINK.exec(b.link)?.[1] !== b.bericht.replace(/-/g, '')) return sag(wo, 'Beleg unvollständig');
+      if (!genau(b, BELEG) || !num(b.wert) || !/^[A-Z]{3}$/.test(b.waehrung) || !/^[\w.-]+:\w+$/.test(b.name) || !['+', '-'].includes(b.rechenzeichen) || !istTag(b.von) || !istTag(b.bis) || !FORM.test(b.form) || !istTag(b.eingereicht) || b.eingereicht <= b.bis || b.eingereicht > k.stand || !ACCN.test(b.bericht) || LINK.exec(b.link)?.[1] !== b.bericht.replace(/-/g, '')) return sag(wo, 'Beleg unvollständig');
     }
+    for (const b of f.belege) waehrungen.add(b.waehrung);
     if (f.art !== (f.belege.length === 1 ? 'gedruckt' : 'gerechnet')) sag(wo, 'gedruckt oder gerechnet stimmt nicht');
     if (einheit === 'Geld' && !nah(summe(f.belege), f.wert)) sag(wo, 'Zahl ergibt sich nicht aus den Belegen');
-    if (einheit === 'Geld') for (const b of f.belege) zahlen.push({ name: wo, wert: f.wert, gelesen: summe(f.belege), bericht: b.bericht });
     return undefined;
   };
   if (!Array.isArray(k.quartale) || k.quartale.length > QUARTALE || k.quartale.some((q, i) => !genau(q, ['bis', ...Object.keys(ZEILEN)]) || !istTag(q.bis) || (i && q.bis <= k.quartale[i - 1].bis))) return [...klagen, 'Quartale: falsch aufgebaut'];
-  for (const q of k.quartale) for (const n of Object.keys(ZEILEN)) feld(`${q.bis} ${n}`, q[n], 'Geld', q.bis);
+  for (const q of k.quartale) for (const n of Object.keys(ZEILEN)) { feld(`${q.bis} ${n}`, q[n], 'Geld', q.bis); if (q[n]?.belege?.length && !zeitraumPasst(q[n].belege, q[n].von, q.bis, QUARTAL)) sag(`${q.bis} ${n}`, 'Zeitraum passt nicht zu den Belegen'); }
   const ende = k.quartale.at(-1)?.bis ?? null, z = k.zwoelfMonate;
   if (!genau(z, [...Object.keys(ZEILEN), ...Object.keys(MARGEN)])) return [...klagen, 'Zwölf Monate: falsch aufgebaut'];
-  for (const n of Object.keys(ZEILEN)) feld(`zwölf Monate ${n}`, z[n], 'Geld', ende);
-  for (const [n, [, zaehler]] of Object.entries(MARGEN)) { feld(`zwölf Monate ${n}`, z[n], 'Prozent', ende); if (z[n]?.wert != null && !(z.umsatz.wert > 0 && num(z[zaehler].wert) && nah((z[zaehler].wert / z.umsatz.wert) * 100, z[n].wert))) sag(n, 'Marge ergibt sich nicht aus den Beträgen'); }
-  feld('Umsatzwachstum', k.umsatzwachstum, 'Prozent', ende);
-  const texte = zahlen.length ? keineHandwerte({ dateien: { karte: JSON.stringify(k) }, zahlen, geleseneBerichte: [...new Set(zahlen.map((x) => x.bericht))] }) : [];
-  return [...klagen, ...texte];
+  const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const n of Object.keys(ZEILEN)) {
+    feld(`zwölf Monate ${n}`, z[n], 'Geld', ende);
+    if (!z[n]?.belege?.length) continue;
+    // either the four newest quarters of this page, or amounts of a whole year
+    const vier = k.quartale.slice(-4).map((q) => q[n]), ausVier = vier.length === 4 && vier.every((v, i) => v.belege && (!i || tage(vier[i - 1].bis, v.von) === 1)) && gleich(z[n].belege, [...vier].reverse().flatMap((v) => v.belege));
+    if (ausVier ? z[n].von !== vier[0].von : !zeitraumPasst(z[n].belege, z[n].von, z[n].bis, JAHR)) sag(`zwölf Monate ${n}`, 'Zeitraum passt nicht zu den Belegen');
+  }
+  for (const [n, [, zaehler]] of Object.entries(MARGEN)) {
+    feld(`zwölf Monate ${n}`, z[n], 'Prozent', ende);
+    const oben = z[zaehler], unten = z.umsatz;
+    if (z[n]?.wert != null && !(unten.wert > 0 && num(oben.wert) && oben.von === unten.von && z[n].von === unten.von && gleich(z[n].belege, [...oben.belege, ...unten.belege]) && nah((oben.wert / unten.wert) * 100, z[n].wert))) sag(n, 'Marge ergibt sich nicht aus den Beträgen');
+  }
+  const w = k.umsatzwachstum, jetzt = k.quartale.at(-1)?.umsatz;
+  feld('Umsatzwachstum', w, 'Prozent', ende);
+  if (w?.wert != null) {
+    const n = jetzt?.belege?.length ?? 0, davor = w.belege?.slice(n) ?? [], zeit = davor.length ? zeitraum(davor) : null, abstand = zeit ? tage(zeit.bis, ende) : 0;
+    if (!(n && w.von === jetzt.von && gleich(w.belege.slice(0, n), jetzt.belege) && zeit && zeitraumPasst(davor, zeit.von, zeit.bis, QUARTAL) && abstand > 340 && abstand < 390 && summe(davor) > 0 && nah((jetzt.wert / summe(davor) - 1) * 100, w.wert))) sag('Umsatzwachstum', 'ergibt sich nicht aus den Beträgen');
+  }
+  if (waehrungen.size > 1) sag('Karte', 'Währung nicht einheitlich');
+  return klagen;
 }
 
 module.exports = { karte, pruefeKarte, posten, belege };
