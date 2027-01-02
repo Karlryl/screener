@@ -11,6 +11,7 @@ const BETRAEGE = { umsatz: 'Umsatz', bruttogewinn: 'Bruttogewinn', betriebsergeb
 const MARGEN = { bruttomarge: ['Bruttomarge', 'bruttogewinn'], betriebsmarge: ['Betriebsmarge', 'betriebsergebnis'], nettomarge: ['Nettomarge', 'nettogewinn'] };
 const html = (x) => String(x).replace(/[&<>"']/g, (z) => `&#${z.charCodeAt(0)};`);
 const zahl = (x, stellen) => x.toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: stellen }).replace('-', '\u2212');
+const genau = (x) => x.toLocaleString('de-DE', { maximumFractionDigits: 20 }).replace('-', '\u2212'); // the exact figure of the export, nothing rounded
 const datum = (t) => t.split('-').reverse().join('.');
 const zeit = (f) => (f.von ? `${datum(f.von)} bis ${datum(f.bis)}` : f.bis ? `bis ${datum(f.bis)}` : 'Zeitraum offen');
 
@@ -21,20 +22,20 @@ function kurz(f) {
   return `${zahl(f.wert / teiler, teiler === 1 ? 0 : 2)}${wort && ` ${wort}`} ${f.waehrung}`;
 }
 
-function beleg(b, waehrung) {
-  return `<li><p class="zeile"><b>${b.rechenzeichen === '-' ? 'abzüglich ' : ''}${zahl(b.wert, 0)} ${html(waehrung)}</b></p><p>Zeile „${html(b.zeile || 'ohne Namen')}“, ${zeit(b)}</p>
+function beleg(b) {
+  return `<li><p class="zeile"><b>${b.rechenzeichen === '-' ? 'abzüglich ' : ''}${genau(b.wert)} ${html(b.waehrung)}</b></p><p>Zeile „${html(b.zeile || 'ohne Namen')}“, ${zeit(b)}</p>
 <p><a href="${html(b.link)}" target="_blank" rel="noopener noreferrer">${html(b.form)} vom ${datum(b.eingereicht)} öffnen</a></p></li>`;
 }
-const liste = (belege, waehrung) => `<ul>${belege.map((b) => beleg(b, waehrung)).join('')}</ul>`;
+const liste = (belege) => `<ul>${belege.map(beleg).join('')}</ul>`;
 
 /** One figure: the button, and what a tap shows. teile = for a percentage, the two amounts it is made of: [name, field] each. */
 function feld(id, name, f, teile) {
   const knopf = (text, klasse) => `<button type="button" class="${klasse}" popovertarget="${id}">${text}</button>`;
-  const tafel = (inhalt) => `<div id="${id}" class="tafel" popover><h3>${html(name)}</h3><p>${zeit(f)}</p>${inhalt}<button type="button" class="zu" popovertarget="${id}" popovertargetaction="hide">Schließen</button></div>`;
+  const tafel = (inhalt) => `<div id="${id}" class="tafel" popover><p class="marke">Probe, nicht freigegeben</p><h3>${html(name)}</h3><p>${zeit(f)}</p>${inhalt}<button type="button" class="zu" popovertarget="${id}" popovertargetaction="hide">Schließen</button></div>`;
   if (f.wert === null) return knopf('leer', 'leer') + tafel(`<p class="grund">${html(f.grund)}</p>`);
-  const ganz = f.einheit === 'Prozent' ? `${zahl(f.wert, 2)} %` : `${zahl(f.wert, 0)} ${html(f.waehrung)}`;
+  const ganz = `${genau(f.wert)} ${f.einheit === 'Prozent' ? '%' : html(f.waehrung)}`;
   const woher = f.art === 'gedruckt' ? 'So steht es im Bericht.' : 'Berechnet aus diesen Beträgen:';
-  const inhalt = teile ? teile.map(([n, t]) => `<h4>${html(n)}: ${zahl(t.wert, 0)} ${html(t.waehrung)}</h4><p>${zeit(t)}</p>${liste(t.belege, t.waehrung)}`).join('') : liste(f.belege, f.waehrung);
+  const inhalt = teile ? teile.map(([n, t]) => `<h4>${html(n)}: ${genau(t.wert)} ${html(t.waehrung)}</h4><p>${zeit(t)}</p>${liste(t.belege)}`).join('') : liste(f.belege);
   return knopf(html(kurz(f)), 'wert') + tafel(`<p class="ganz">${ganz}</p><p>${woher}</p>${inhalt}`);
 }
 
@@ -42,13 +43,14 @@ const STIL = `:root{color-scheme:light dark;--grund:#f6f5f1;--flaeche:#fff;--tex
 @media(prefers-color-scheme:dark){:root{--grund:#131715;--flaeche:#1c211e;--text:#e9ece8;--leise:#a3ada6;--linie:#343b36;--akzent:#7bd3b6;--warn:#ffd699;--warnflaeche:#3a2a10}}
 *{box-sizing:border-box}body{margin:0;background:var(--grund);color:var(--text);font:16px/1.5 system-ui,sans-serif}main{max-width:60rem;margin:auto;padding:1.25rem 1rem 3rem}
 h1{font-size:1.6rem;line-height:1.2;margin:1rem 0 .2rem}h2{font-size:1.1rem;margin:2rem 0 .6rem}h3{font-size:1.1rem;margin:0}h4{font-size:1rem;margin:1rem 0 0}p{margin:.2rem 0}.leise{color:var(--leise);font-size:.9rem}
-.probe{background:var(--warnflaeche);color:var(--warn);padding:.6rem .8rem;border-radius:.4rem;font-weight:600}
+.probe{position:sticky;top:0;z-index:2;background:var(--warnflaeche);color:var(--warn);padding:.6rem .8rem;border-radius:.4rem;font-weight:600}
 .kacheln{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));gap:.6rem;margin:0}.kacheln div.k{background:var(--flaeche);border:1px solid var(--linie);border-radius:.4rem;padding:.6rem .8rem}
 dt{color:var(--leise);font-size:.9rem}dd{margin:0}dd .grund{font-size:.85rem;color:var(--leise)}
 button{font:inherit;color:inherit;cursor:pointer}button:focus-visible,a:focus-visible{outline:2px solid var(--akzent);outline-offset:2px}
 .wert,.leer{background:none;border:0;padding:.45rem 0;min-height:2.75rem;font-variant-numeric:tabular-nums;text-decoration:underline dotted var(--akzent);text-underline-offset:.3em;white-space:nowrap}.wert{font-weight:600}dd .wert{font-size:1.05rem}.leer{color:var(--leise)}
 .tabelle{overflow-x:auto;background:var(--flaeche);border:1px solid var(--linie);border-radius:.4rem}table{border-collapse:collapse;width:100%}th,td{padding:.1rem .8rem;text-align:right;border-top:1px solid var(--linie)}thead th{border-top:0;padding-block:.5rem;color:var(--leise);font-size:.9rem;font-weight:400}th:first-child{text-align:left;white-space:nowrap;font-weight:400;position:sticky;left:0;background:var(--flaeche)}
 .tafel{width:min(32rem,calc(100vw - 2rem));max-height:80vh;overflow:auto;margin:auto;padding:1rem;color:var(--text);background:var(--flaeche);border:1px solid var(--linie);border-radius:.5rem;text-align:left;white-space:normal;font-weight:400}.tafel::backdrop{background:#0008}.tafel ul{list-style:none;margin:.5rem 0;padding:0}.tafel li{border-top:1px solid var(--linie);padding:.5rem 0}.tafel .ganz{font-size:1.3rem;font-weight:600}.tafel a{color:var(--akzent);display:inline-block;padding:.35rem 0}
+.tafel .marke{position:sticky;top:-1rem;margin:-1rem -1rem .8rem;padding:.4rem 1rem;background:var(--warnflaeche);color:var(--warn);font-weight:600}
 .zu{margin-top:.6rem;padding:.5rem 1rem;background:none;border:1px solid var(--linie);border-radius:.4rem}.gruende{padding-left:1.1rem;margin:0}.gruende li{margin:.5rem 0}`;
 
 /** @returns {string} the page. Throws when the export does not pass its own check. */
@@ -81,12 +83,14 @@ ${zeilen}</tbody></table></div>${gruende && `<h2>Warum Felder leer sind</h2><ul 
 
 function main(argv) {
   const o = {};
-  for (let i = 0; i < argv.length; i += 2) { if (!['--karte', '--aus'].includes(argv[i]) || argv[i + 1] === undefined) return 2; o[argv[i].slice(2)] = argv[i + 1]; }
-  if (!o.karte || !o.aus) return 2;
-  const s = seite(JSON.parse(fs.readFileSync(o.karte, 'utf8')));
-  fs.writeFileSync(`${o.aus}.neu`, s); fs.renameSync(`${o.aus}.neu`, o.aus);
-  return 0;
+  for (let i = 0; i < argv.length; i += 2) { if (!['--karte', '--aus'].includes(argv[i]) || argv[i + 1] === undefined) { console.error('Aufruf siehe Kopf von firma/seite.js'); return 2; } o[argv[i].slice(2)] = argv[i + 1]; }
+  if (!o.karte || !o.aus) { console.error('Aufruf siehe Kopf von firma/seite.js'); return 2; }
+  try {
+    const s = seite(JSON.parse(fs.readFileSync(o.karte, 'utf8')));
+    fs.writeFileSync(`${o.aus}.neu`, s); fs.renameSync(`${o.aus}.neu`, o.aus);
+    return 0;
+  } catch (e) { console.error(`abgelehnt: ${e.message}`); return 1; }
 }
 
-module.exports = { seite };
-if (require.main === module) { try { process.exitCode = main(process.argv.slice(2)); if (process.exitCode === 2) console.error('Aufruf siehe Kopf von firma/seite.js'); } catch (e) { console.error(`abgelehnt: ${e.message}`); process.exitCode = 1; } }
+module.exports = { seite, main };
+if (require.main === module) process.exitCode = main(process.argv.slice(2));

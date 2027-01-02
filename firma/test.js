@@ -9,8 +9,7 @@ const { liesBericht } = require('./bericht.js');
 const { grundZu, SAETZE, ALLGEMEIN } = require('./gruende.js');
 const { verzeichnis, seiten, abruf } = require('./hole.js');
 const { ausgeben } = require('./ausgeben.js');
-const { seite: zeige } = require('./seite.js');
-const { spawnSync } = require('child_process');
+const { seite: zeige, main: seitenProgramm } = require('./seite.js');
 const { urteile, GRUENDE } = require('../error-cases/pruefe.js');
 const faelle = require('../error-cases/faelle.js');
 const fall = (id) => faelle.find((f) => f.id === id);
@@ -395,6 +394,7 @@ test('half a page is refused, a changed stored page is fetched again, the contac
 });
 
 // The page.
+const MARGEN3 = { bruttomarge: 1, betriebsmarge: 1, nettomarge: 1 };
 const tafeln = (s) => Object.fromEntries([...s.matchAll(/<div id="([^"]+)" class="tafel" popover>(.*?)<\/div>/gs)].map((m) => [m[1], m[2]]));
 const ohneZeichen = (x) => x.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const voll = (x) => x.toLocaleString('de-DE').replace('-', '\u2212');
@@ -416,6 +416,15 @@ test('the page shows every figure with period, unit and the links to its reports
   assert.ok(ohneZeichen(s).includes('Probe: Diese Zahlen sind noch nicht freigegeben.'));
 });
 
+test('behind the tap stands the exact amount of the export, and every view says that it is a trial', () => {
+  const k = nach((b) => { const z = b.firma.quarters[0].revenue; b.firma.quarters = [b.firma.quarters[0]]; b.firma.derived = {}; z.value = 123.45; Object.assign(b.html[z.accn].find((x) => x.name === 'Revenues' && x.von === z.start && x.bis === z.end), { wert: 123.45, genau: 2 }); }).karte;
+  const t = tafeln(zeige(k)); assert.equal(k.quartale[0].umsatz.wert, 123.45); assert.equal(ohneZeichen(t['q-2026-09-30-umsatz']).match(/123,45 USD/g).length, 2); // the figure and the row behind it
+  const g = baue(beispiel()).karte, s = zeige(g), tg = tafeln(s);
+  for (const [id, f] of [...Object.keys(MARGEN3).map((n) => [`z-${n}`, g.zwoelfMonate[n]]), ['wachstum', g.umsatzwachstum]]) assert.equal(Number(ohneZeichen(tg[id]).match(/(\u2212?[\d.]+,\d+) %/)[1].replace(/\./g, '').replace(',', '.').replace('\u2212', '-')), f.wert, id);
+  for (const [id, x] of Object.entries(tg)) assert.ok(x.includes('Probe, nicht freigegeben'), id);
+  for (const klasse of ['.probe', '.tafel .marke']) assert.match(s, new RegExp(`\\${klasse}\\{[^}]*position:sticky;top:`)); // stays in sight while scrolling
+});
+
 test('an empty field shows its reason and never a zero or a figure', () => {
   const k = nach((b) => { for (const q of b.firma.quarters) q.operatingIncome = { value: null, reason: 'not-on-statement' }; for (const o of [b.firma.derived.ttm, b.firma.derived.margins]) o[o === b.firma.derived.ttm ? 'operatingIncome' : 'operating'] = { value: null, reason: 'not-on-statement' }; }).karte;
   const s = zeige(k), t = tafeln(s), satz = SAETZE['not-on-statement'][1];
@@ -427,8 +436,8 @@ test('an empty field shows its reason and never a zero or a figure', () => {
 
 test('a figure changed in the finished export is not shown, and text from a report stays text', () => {
   const k = baue(beispiel()).karte, falsch = kopie(k); falsch.quartale[7].umsatz.wert += 1000; assert.throws(() => zeige(falsch), /fehlerhaft/);
-  const boese = '<script>alert(1)</script>"\'&'; const b = beispiel(); b.firma.name = boese; const m = kopie(baue(b).karte); m.quartale[7].umsatz.belege[0].zeile = boese;
+  const boese = '<script>alert(1)</script>"\'&'; const b = beispiel(); b.firma.name = boese; const m = kopie(baue(b).karte); for (const [, f] of felder(m)) for (const x of f.belege) x.zeile = boese;
   const s = zeige(m); assert.ok(!/<script/i.test(s)); assert.ok(ohneZeichen(s.replace(/<[a-z/][^>]*>/g, '')).includes('alert(1)')); assert.match(s, /default-src 'none'/);
-  const o = ordner(), aus = path.join(o, 'k.html'), ruf = (x) => { fs.writeFileSync(path.join(o, 'k.json'), JSON.stringify(x)); return spawnSync(process.execPath, [path.join(__dirname, 'seite.js'), '--karte', path.join(o, 'k.json'), '--aus', aus], { encoding: 'utf8' }).status; };
-  assert.equal(ruf(falsch), 1); assert.ok(!fs.existsSync(aus)); assert.equal(ruf(k), 0); assert.equal(fs.readFileSync(aus, 'utf8'), zeige(k)); assert.equal(spawnSync(process.execPath, [path.join(__dirname, 'seite.js')]).status, 2);
+  const o = ordner(), aus = path.join(o, 'k.html'), ruf = (x) => { fs.writeFileSync(path.join(o, 'k.json'), JSON.stringify(x)); return seitenProgramm(['--karte', path.join(o, 'k.json'), '--aus', aus]); };
+  assert.equal(ruf(falsch), 1); assert.ok(!fs.existsSync(aus)); assert.equal(ruf(k), 0); assert.equal(fs.readFileSync(aus, 'utf8'), zeige(k)); assert.equal(seitenProgramm([]), 2);
 });
