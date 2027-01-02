@@ -8,6 +8,14 @@ SEC_CONTACT=... node firma/ausgeben.js --lauf <folder of a released reader run> 
 
 Exit 0: written and checked. 1: refused, nothing written, an older export stays. 2: wrong arguments. A reader's reason without a German sentence is named, the field then carries a general sentence.
 
+## The page, as a trial
+
+```
+node firma/seite.js --karte out/<number>.json --aus out/<number>.html
+```
+
+One file without script that loads nothing. Every figure stands with its unit; a tap shows its period, the rows of the report behind it and the link to each report. An empty field shows its reason. An export that fails `pruefeKarte` is refused, so a figure changed afterwards is not shown. The page always says that its figures are not released; taking that line out is a change of its own. Pages and exports with real figures stay out of this repository.
+
 ## Format
 
 ```
@@ -58,6 +66,7 @@ The run is refused as a whole when the reader did not release it, the days diffe
 | File | What it is |
 |---|---|
 | `ausgeben.js` | The program |
+| `seite.js` | The export as a page |
 | `karte.js` | Proof of each figure, the export, and its check |
 | `bericht.js` | Reads the amounts a report marks itself |
 | `gruende.js` | Reason codes of the reader in German |
