@@ -39,11 +39,16 @@ const gleicherName = (amtlich, name) => { const [raum, wort] = String(amtlich).s
  * @returns {string|object} code of what speaks against the amount, or what proves it
  */
 function belege(p, zeile, waehrung, { liste, seiten }) {
-  const quelle = liste.find((b) => b.bericht === p.bericht), seite = seiten[p.bericht];
-  if (!quelle || !seite || !num(p.wert)) return 'nicht-im-bericht';
   const gemeint = (b) => gleicherName(b.name, p.name) && b.von === p.von && b.bis === p.bis && b.waehrung === waehrung;
+  // What an amendment changes is never asked: no figure up to its period (ten days for a year printed as ending with the month) rests on a report filed before or with it.
+  const seit = liste.filter((b) => b.form.endsWith('/A') && !(tage(b.periode, p.bis) >= 10)).map((b) => b.eingereicht).sort().at(-1);
+  const gilt = (b) => !seit || (!b.form.endsWith('/A') && b.eingereicht > seit && seiten[b.bericht].betraege.some(gemeint));
+  const genannt = liste.find((b) => b.bericht === p.bericht);
+  if (!genannt || !num(p.wert)) return 'nicht-im-bericht';
+  const quelle = [genannt, ...liste].find(gilt), seite = seiten[quelle?.bericht];
+  if (!quelle) return 'later-amendment';
   const stellen = seite.betraege.filter(gemeint), treffer = stellen.filter((b) => b.wert === p.wert);
-  if (!treffer.length) return 'nicht-im-bericht';
+  if (!treffer.length) return quelle === genannt ? 'nicht-im-bericht' : 'later-filing-prints-another-figure';
   const einheit = (b) => (num(b.genau) ? 10 ** -b.genau : 0);
   // Another amount is another version, unless one of the two is only rounded more; then half its unit is no difference.
   const anders = (b) => Math.abs(b.wert - p.wert) > (einheit(b) === einheit(treffer[0]) ? 0 : Math.max(einheit(b), einheit(treffer[0])) / 2);
@@ -51,20 +56,13 @@ function belege(p, zeile, waehrung, { liste, seiten }) {
   // An annual report that marks a year's amount as the last quarter: the year itself is then missing on the page.
   if (/^10-K/.test(quelle.form) && tage(p.von, p.bis) < 120 && !seite.betraege.some((b) => gleicherName(b.name, p.name) && b.bis === p.bis && tage(b.von, b.bis) > 300 && b.wert !== p.wert)) return 'year-printed-as-a-quarter';
   // Any later report counts, also one the reader does not name.
-  const spaeter = liste.filter((b) => b.bericht !== p.bericht && (b.eingereicht > quelle.eingereicht || (b.eingereicht === quelle.eingereicht && b.form.endsWith('/A'))));
+  const spaeter = liste.filter((b) => b.eingereicht > quelle.eingereicht);
   if (spaeter.some((b) => seiten[b.bericht].betraege.filter(gemeint).some(anders))) return 'later-filing-prints-another-figure';
-  // A later report whose amounts cannot be read could hold another figure, and nobody would see it. An amendment without any figure cannot.
-  if (spaeter.some((b) => { const s = seiten[b.bericht]; return s.offen.some(gemeint) || (!s.betraege.length && (s.ungelesen || !b.form.endsWith('/A')) && kannDrucken(b, p.bis)); })) return 'later-filing-not-understood';
+  // A later report whose amounts cannot be read could hold another figure, and nobody would see it.
+  if (spaeter.some((b) => seiten[b.bericht].offen.some(gemeint) || (!b.form.endsWith('/A') && !seiten[b.bericht].betraege.length))) return 'later-filing-not-understood';
   const gedruckt = treffer.map((b) => b.zeile).find(Boolean) ?? '';
   if (zeile === 'umsatz' && p.vorzeichen > 0 && /other income/i.test(gedruckt)) return 'total-includes-other-income';
-  return { rechenzeichen: p.vorzeichen > 0 ? '+' : '-', wert: p.wert, waehrung, von: p.von, bis: p.bis, zeile: gedruckt, name: treffer[0].name, bericht: p.bericht, form: quelle.form, eingereicht: quelle.eingereicht, link: quelle.link };
-}
-
-/** Whether a report prints a period with this end: a quarterly one its own and that of a year before, an annual one those of its three years. Unknown counts as yes. */
-function kannDrucken({ form, periode }, bis) {
-  if (!istTag(periode ?? '')) return true;
-  const alt = tage(bis, periode);
-  return form.startsWith('10-K') ? alt > -10 && alt < 3 * 366 : Math.abs(alt) < 10 || Math.abs(alt - 365) < 10;
+  return { rechenzeichen: p.vorzeichen > 0 ? '+' : '-', wert: p.wert, waehrung, von: p.von, bis: p.bis, zeile: gedruckt, name: treffer[0].name, bericht: quelle.bericht, form: quelle.form, eingereicht: quelle.eingereicht, link: quelle.link };
 }
 
 const summe = (liste) => liste.reduce((s, b) => s + (b.rechenzeichen === '+' ? b.wert : -b.wert), 0);

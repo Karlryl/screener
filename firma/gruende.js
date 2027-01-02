@@ -37,6 +37,7 @@ const SAETZE = {
   'more-than-rounding': [F, 'Für diesen Zeitraum hat die Firma zwei verschiedene Zahlen gemeldet.'],
   'later-filing-prints-another-figure': [F, 'Ein späterer Bericht nennt für denselben Zeitraum eine andere Zahl.'],
   'later-filing-gives-another-sum': [F, 'Ein späterer Bericht ergibt für denselben Zeitraum eine andere Summe.'],
+  'later-amendment': [F, 'Die Firma hat einen Bericht nachträglich geändert. Erst wenn ein späterer regulärer Bericht diese Zahl wieder nennt, steht sie hier.'],
   'basis-changed-between-filings': [F, 'Die Firma hat ihre Zahlen umgestellt. Die Zeiträume passen nicht mehr zusammen.'],
   'later-filing-not-understood': [N, 'Ein späterer Bericht ändert womöglich diese Zahl, und das Programm versteht ihn nicht sicher.'],
   'business-left-after-the-report': [F, 'Seit dem Bericht hat die Firma einen Teil ihres Geschäfts abgegeben.'],
