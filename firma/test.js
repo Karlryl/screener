@@ -228,6 +228,25 @@ test('every reason is a German sentence and no code of the reader reaches the ex
   assert.ok(!JSON.stringify(k).includes('brand-new')); assert.deepEqual(unbekannt, ['brand-new-code:more']);
 });
 
+test('no amount is taken off twice, nor put in twice', () => {
+  const mit = (f) => nach((b) => { const z = b.firma.quarters[3].revenue; f(z); z.value = z.parts.reduce((s, p, i) => s + (i ? -p.val : p.val), 0); }, true).karte.quartale.at(-4).umsatz;
+  assert.ok(mit(() => {}).wert > 0);
+  assert.equal(mit((z) => { z.parts.push({ ...z.parts[1] }); }).wert, null); assert.equal(mit((z) => { z.parts.push({ ...z.parts[0] }); }).wert, null);
+  const doppelt = nach((b) => { const z = b.firma.quarters[0].netIncome; z.rows = [1, 2].map(() => ({ concept: 'NetIncomeLoss', value: z.value })); z.value *= 2; }, true).karte;
+  assert.equal(doppelt.quartale.at(-1).nettogewinn.wert, null);
+});
+
+test('the finished export: currency, periods and growth are held against the rows behind them', () => {
+  const gut = baue(beispiel()).karte, klage = (f) => { const k = kopie(gut); f(k); return pruefeKarte(k).join(' | '); }, neu = (k) => k.quartale.at(-1);
+  assert.match(klage((k) => { k.umsatzwachstum.wert = 999; }), /Umsatzwachstum/); assert.match(klage((k) => { k.umsatzwachstum.belege.pop(); }), /Umsatzwachstum/); assert.match(klage((k) => { k.umsatzwachstum.von = '2026-06-01'; }), /Umsatzwachstum/);
+  assert.match(klage((k) => { Object.assign(k.umsatzwachstum, { wert: (neu(k).umsatz.wert / k.quartale[4].umsatz.wert - 1) * 100, belege: [...neu(k).umsatz.belege, ...k.quartale[4].umsatz.belege] }); }), /Umsatzwachstum/); // correct sum, but not the quarter of a year ago
+  assert.match(klage((k) => { neu(k).umsatz.waehrung = 'CAD'; }), /Währung/); assert.match(klage((k) => { for (const q of k.quartale) for (const n of Object.keys(DE)) q[n].waehrung = 'CAD'; for (const n of Object.keys(DE)) k.zwoelfMonate[n].waehrung = 'CAD'; }), /Währung/);
+  assert.match(klage((k) => { neu(k).umsatz.waehrung = 'CAD'; neu(k).umsatz.belege[0].waehrung = 'CAD'; }), /Währung/);
+  assert.match(klage((k) => { neu(k).umsatz.von = '2020-01-01'; }), /Zeitraum/); assert.match(klage((k) => { neu(k).umsatz.von = '2026-07-02'; }), /Zeitraum/); assert.match(klage((k) => { k.zwoelfMonate.umsatz.von = '2025-09-30'; }), /Zeitraum/); assert.match(klage((k) => { k.zwoelfMonate.bruttomarge.von = '2025-09-30'; }), /Zeitraum|Marge/);
+  assert.match(klage((k) => { const f = k.quartale[4].umsatz; f.belege[1].bis = '2025-06-30'; }), /Zeitraum/); assert.match(klage((k) => { k.zwoelfMonate.nettomarge.belege.reverse(); }), /Marge/);
+  assert.match(klage((k) => { const f = k.quartale[4].umsatz; f.belege.push({ ...f.belege[1] }); f.wert -= f.belege[1].wert; }), /Zeitraum/);
+});
+
 test('the check of the finished export finds every later change', () => {
   const gut = baue(beispiel()).karte, schlecht = (f) => { const k = kopie(gut); f(k); return pruefeKarte(k).length > 0; };
   const z = (k) => k.quartale.at(-1).umsatz, m = (k) => k.zwoelfMonate.bruttomarge;

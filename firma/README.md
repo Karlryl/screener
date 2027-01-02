@@ -22,14 +22,14 @@ Every field is one of two shapes, and no other field name is allowed:
 
 ```
 { wert, einheit: "Geld"|"Prozent", waehrung: "USD" and the like, null for percent, von, bis, art: "gedruckt"|"gerechnet", belege: [
-    { rechenzeichen: "+"|"-", wert, von, bis, zeile, bericht, form, eingereicht, link } ] }
+    { rechenzeichen: "+"|"-", wert, waehrung, von, bis, zeile, name, bericht, form, eingereicht, link } ] }
 { wert: null, einheit, waehrung, von, bis, grundArt, grund }
 ```
 
 - Amounts are full units of the currency the report is in, never converted. Percent is percent: 12.5 means 12.5 %.
-- `belege` are the printed amounts behind the figure, each with the name of its row and the link to the report on sec.gov. For an amount they add up to it with their signs. For a margin come those of the profit, then those of the revenue; for growth those of the newest quarter, then those of the one before.
+- `belege` are the printed amounts behind the figure, each with its currency, the name of its row, the official name (`name`) and the link to the report on sec.gov. For an amount they add up to it with their signs. For a margin come those of the profit, then those of the revenue; for growth those of the newest quarter, then those of the one before.
 - `grund` is a sentence in plain German, ready to be shown. `grundArt` is one of the reason words of `error-cases/pruefe.js`.
-- Empty is never 0. `pruefeKarte` in `karte.js` checks an export without the reader; a page can call it before it shows anything.
+- Empty is never 0. `pruefeKarte` in `karte.js` checks an export without the reader: it adds the rows up again, holds periods and currency against them and calculates margins and growth again; a page can call it before it shows anything.
 
 ## What stops a wrong figure
 
