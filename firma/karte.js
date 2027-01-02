@@ -108,7 +108,7 @@ function karte({ lauf, firma, aktien, berichte }) {
     if (!z || z.value === null || z.value === undefined || z.derivation !== 'sum-of-four-quarters') return [n, geld(z, n, null, ende, JAHR)];
     const vier = neueste.slice(0, 4).map((q) => q[n]);
     if (vier.length < 4 || vier.some((v) => v.wert === null)) return [n, leer('teil-nicht-belegt', 'Geld', null, ende)];
-    if (!gleicheZeilen(vier)) return [n, leer('nicht-vergleichbar', 'Geld', null, ende)];
+    if (!gleicheZeilen(vier) || !dauert(vier[3].von, ende, JAHR)) return [n, leer('nicht-vergleichbar', 'Geld', null, ende)];
     const schliesst = vier.every((v, i) => !i || tage(v.bis, vier[i - 1].von) === 1);
     return [n, schliesst && z.end === ende && z.start === vier[3].von && z.unit === waehrung && nah(vier.reduce((s, v) => s + v.wert, 0), z.value) ? voll(z.value, 'Geld', z.start, z.end, vier.flatMap((v) => v.belege)) : leer('rechnung-falsch', 'Geld', null, ende)];
   }));
@@ -136,14 +136,17 @@ function karte({ lauf, firma, aktien, berichte }) {
   return fertig(neueste.reverse(), zwoelf, wachstum());
 }
 
+/** The amounts by the official name of their row, in each row the longest period first: its sign is the sign the whole row counts with. */
+const zeilen = (liste) => [...new Set(liste.map((b) => b.name))].map((name) => liste.filter((b) => b.name === name).sort((a, b) => a.von.localeCompare(b.von) || b.bis.localeCompare(a.bis)));
+const dauert = (von, bis, laenge) => tage(von, bis) >= laenge[0] && tage(von, bis) <= laenge[1];
+
 /**
  * The one period the amounts add up to, or null. Each row of the report (by its official name) counts by itself and has to give the same period:
  * either one amount, or a long period less shorter ones that begin with it and follow each other without a gap. No amount counts twice.
  */
 function zeitraum(liste) {
   const ergebnis = new Set();
-  for (const name of new Set(liste.map((b) => b.name))) {
-    const [lang, ...kurz] = liste.filter((b) => b.name === name).sort((a, b) => a.von.localeCompare(b.von) || b.bis.localeCompare(a.bis));
+  for (const [lang, ...kurz] of zeilen(liste)) {
     let von = lang.von;
     for (const k of kurz) { if (k.rechenzeichen === lang.rechenzeichen || k.von !== von || k.bis >= lang.bis) return null; von = new Date(Date.parse(k.bis) + 86400000).toISOString().slice(0, 10); }
     ergebnis.add(`${von}/${lang.bis}`);
@@ -151,10 +154,10 @@ function zeitraum(liste) {
   const [von, bis] = ergebnis.size === 1 ? [...ergebnis][0].split('/') : [];
   return von ? { von, bis } : null;
 }
-const zeitraumPasst = (liste, von, bis, laenge) => { const z = zeitraum(liste); return z?.von === von && z.bis === bis && tage(von, bis) >= laenge[0] && tage(von, bis) <= laenge[1]; };
+const zeitraumPasst = (liste, von, bis, laenge) => { const z = zeitraum(liste); return z?.von === von && z.bis === bis && dauert(von, bis, laenge); };
 
-/** Figures of several periods may be held against each other or added up only when the same official rows stand behind each, in one currency. For every field. */
-const gleicheZeilen = (felder) => new Set(felder.map((f) => JSON.stringify([...new Set(f.belege.map((b) => `${b.name} ${b.waehrung}`))].sort()))).size === 1;
+/** Figures of several periods may be held against each other or added up only when the same official rows stand behind each, with the same sign and in one currency. For every field. */
+const gleicheZeilen = (felder) => new Set(felder.map((f) => JSON.stringify(zeilen(f.belege).map(([b]) => `${b.rechenzeichen} ${b.name} ${b.waehrung}`).sort()))).size === 1;
 /** Against a year ago also the length has to be the same: 90 and 92 days are, thirteen and fourteen weeks are not. */
 const wieVorjahr = (jetzt, davor) => gleicheZeilen([jetzt, davor]) && Math.abs(tage(jetzt.von, jetzt.bis) - tage(davor.von, davor.bis)) <= 3;
 
@@ -196,7 +199,7 @@ function pruefeKarte(k) {
     // either the four newest quarters of this page, or amounts of a whole year
     const vier = k.quartale.slice(-4).map((q) => q[n]), ausVier = vier.length === 4 && vier.every((v, i) => v.belege && (!i || tage(vier[i - 1].bis, v.von) === 1)) && gleich(z[n].belege, [...vier].reverse().flatMap((v) => v.belege));
     if (ausVier && !gleicheZeilen(vier)) sag(`zwölf Monate ${n}`, 'nicht viermal dieselbe Zeile');
-    if (ausVier ? z[n].von !== vier[0].von : !zeitraumPasst(z[n].belege, z[n].von, z[n].bis, JAHR)) sag(`zwölf Monate ${n}`, 'Zeitraum passt nicht zu den Belegen');
+    if (ausVier ? z[n].von !== vier[0].von || !dauert(z[n].von, ende, JAHR) : !zeitraumPasst(z[n].belege, z[n].von, z[n].bis, JAHR)) sag(`zwölf Monate ${n}`, 'Zeitraum passt nicht zu den Belegen');
   }
   for (const [n, [, zaehler]] of Object.entries(MARGEN)) {
     feld(`zwölf Monate ${n}`, z[n], 'Prozent', ende);

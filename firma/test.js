@@ -257,6 +257,37 @@ test('only the same row is held against a year ago or added up to twelve months,
   for (const n of Object.keys(DE)) assert.match(klage((k) => { for (const f of [k.quartale.at(-1)[n], k.zwoelfMonate[n], ...Object.entries(k.zwoelfMonate).filter(([m]) => /marge/.test(m)).map(([, f]) => f), k.umsatzwachstum]) for (const b of f.belege) if (b.bericht === k.quartale.at(-1)[n].belege[0].bericht && b.von === '2026-07-01' && b.name === `us-gaap:${NAMEN[DE[n]]}`) b.name = 'us-gaap:Other'; }), new RegExp(`zwölf Monate ${n}`), n);
 });
 
+test('a row that is taken off in one quarter and added in another is not the same row, in every field', () => {
+  // each quarter is a row of 100 million less a row of 20; in the turned quarter the second row is added
+  const mit = (l, gedreht) => nach((b) => b.firma.quarters.slice(0, 8).forEach((q, i) => {
+    const z = q[l], ab = i !== gedreht, zeit = { von: z.start, bis: z.end }; delete z.parts;
+    Object.assign(z, { derivation: 'reported-3M', concept: 'RowA + RowB', value: (ab ? 80 : 120) * J, rows: [{ concept: 'RowA', value: 100 * J }, { concept: 'RowB', value: (ab ? -20 : 20) * J, subtracted: ab }] });
+    for (const [name, wert] of [['RowA', 100 * J], ['RowB', 20 * J]]) b.html[z.accn].push({ name, zeile: name, ...zeit, wert }, ...(z.form === '10-K' ? [{ name, zeile: name, von: `${z.end.slice(0, 4)}-01-01`, bis: z.end, wert: wert * 4 }] : []));
+  }), true).karte;
+  const satz = SAETZE['nicht-vergleichbar'][1];
+  for (const [n, l] of Object.entries(DE)) {
+    const gut = mit(l, -1); assert.equal(gut.zwoelfMonate[n].wert, 320 * J, n); assert.ok(gut.umsatzwachstum.wert !== null);
+    for (const i of [0, 3]) { const k = mit(l, i); assert.equal(k.quartale.at(-1 - i)[n].wert, 120 * J); assert.deepEqual([k.zwoelfMonate[n].wert, k.zwoelfMonate[n].grund], [null, satz], n); }
+    // the same turned in the finished export, with every sum right
+    const q = gut.quartale.at(-1)[n]; q.belege[1].rechenzeichen = '+'; q.wert = 120 * J;
+    const z = gut.zwoelfMonate[n]; z.belege[1].rechenzeichen = '+'; z.wert = 360 * J;
+    assert.match(pruefeKarte(gut).join(' | '), new RegExp(`zwölf Monate ${n}: nicht viermal dieselbe Zeile`));
+  }
+  for (const i of [0, 4]) assert.deepEqual([mit('revenue', i).umsatzwachstum.wert, mit('revenue', i).umsatzwachstum.grund], [null, satz]);
+  const k = kopie(mit('revenue', -1)), w = k.umsatzwachstum; w.belege[3].rechenzeichen = '+'; w.wert = (80 / 120 - 1) * 100; assert.match(pruefeKarte(k).join(), /^Umsatzwachstum: [^,]*$/);
+});
+
+test('four quarters that are together longer than a year are not twelve months', () => {
+  const tag = (n) => new Date(Date.parse('2026-09-30') - n * 86400000).toISOString().slice(0, 10), mit = (laenge) => nach((b) => {
+    b.firma.quarters = b.firma.quarters.slice(0, 4); b.firma.quarters.forEach((q, i) => { q.end = tag(i * laenge); for (const l of Object.keys(NAMEN)) { const z = q[l]; delete z.parts; Object.assign(z, { derivation: 'reported-3M', start: tag((i + 1) * laenge - 1), end: q.end, accn: accnVon(2026, 2) }); b.html[z.accn] = b.html[z.accn].filter((x) => !(x.name === NAMEN[l] && x.bis === z.end)).concat({ name: NAMEN[l], zeile: ZEILE[l], von: z.start, bis: z.end, wert: z.value }); } });
+    b.firma.derived = { ttm: Object.fromEntries(Object.keys(NAMEN).map((l) => [l, { value: b.firma.quarters.reduce((s, q) => s + q[l].value, 0), start: b.firma.quarters[3][l].start, end: b.firma.quarters[0].end, unit: 'USD', derivation: 'sum-of-four-quarters' }])) };
+  }).karte;
+  const gut = mit(91), lang = mit(100);
+  for (const n of Object.keys(DE)) { assert.ok(gut.zwoelfMonate[n].wert !== null, n); assert.equal(lang.quartale.filter((q) => q[n].wert !== null).length, 4); assert.equal(lang.zwoelfMonate[n].wert, null, n); }
+  const q = lang.quartale, n = 'umsatz'; lang.zwoelfMonate[n] = { ...q[3][n], wert: q.reduce((s, x) => s + x[n].wert, 0), von: q[0][n].von, art: 'gerechnet', belege: [3, 2, 1, 0].flatMap((i) => q[i][n].belege) };
+  assert.match(pruefeKarte(lang).join(), /^zwölf Monate umsatz: Zeitraum/);
+});
+
 test('the finished export: currency, periods and growth are held against the rows behind them', () => {
   const gut = baue(beispiel()).karte, klage = (f) => { const k = kopie(gut); f(k); return pruefeKarte(k).join(' | '); }, neu = (k) => k.quartale.at(-1);
   assert.match(klage((k) => { k.umsatzwachstum.wert = 999; }), /Umsatzwachstum/); assert.match(klage((k) => { k.umsatzwachstum.belege.pop(); }), /Umsatzwachstum/); assert.match(klage((k) => { k.umsatzwachstum.von = '2026-06-01'; }), /Umsatzwachstum/);
