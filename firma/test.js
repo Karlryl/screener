@@ -159,6 +159,12 @@ test('a later report with another figure for the same period empties the field, 
   assert.equal(spaeter(echt - 2000, -3, { eingereicht: '2026-08-04', form: '10-Q' }).quartale.at(-2).umsatz.wert, echt); // an older report does not overrule a newer one
 });
 
+test('a later regular report that marks the same amount in an unknown form leaves it open, the others stay', () => {
+  const k = nach((b) => { const accn = `${CIK}-26-000999`, zeit = { von: '2026-04-01', bis: '2026-06-30' }; b.liste.push({ bericht: accn, form: '10-Q', eingereicht: '2026-12-01', link: link(accn) });
+    b.html[accn] = seite([{ name: 'Revenues', zeile: 'Net sales', ...zeit, wert: J }, { name: 'NetIncomeLoss', zeile: 'Net income', ...zeit, wert: betrag('netIncome', 2026, 1) }]).replace('num-dot-decimal', 'num-comma-decimal'); }).karte.quartale.at(-2);
+  assert.deepEqual([k.umsatz.wert, k.umsatz.grund], [null, SAETZE['later-filing-not-understood'][1]]); assert.ok(k.nettogewinn.wert !== null);
+});
+
 test('a report that contradicts itself proves nothing', () => {
   const k = nach((b) => { b.html[accnVon(2026, 2)].push({ name: 'Revenues', zeile: 'Net sales', von: '2026-07-01', bis: '2026-09-30', wert: 1e6 }); }).karte;
   assert.equal(k.quartale.at(-1).umsatz.wert, null);
@@ -396,6 +402,9 @@ test('an amendment leaves every older figure empty, until a regular report filed
   const k = await mit({ periode: '2026-06-30', eingereicht: '2026-08-20' }, ohneMarken), da = k.quartale.filter((q) => q.umsatz.wert !== null);
   assert.deepEqual(da.map((q) => q.bis), ['2025-09-30', '2026-09-30']); for (const q of da) for (const n of Object.keys(DE)) assert.deepEqual(q[n].belege.map((b) => b.bericht), [accnVon(2026, 2)]);
   assert.ok(k.umsatzwachstum.wert !== null); assert.equal(k.zwoelfMonate.umsatz.wert, null); assert.equal(fuellung(k), 9);
+  assert.deepEqual(k.quartale.filter((q) => q.umsatz.wert === null).map((q) => q.umsatz.grund), Array(6).fill(satz)); // the September report is there, but does not print them
+  const nachtrag = (nr, eingereicht, periode) => ({ bericht: `${CIK}-26-00099${nr}`, form: '10-Q/A', eingereicht, periode, link: link(`${CIK}-26-00099${nr}`) });
+  for (const zwei of [[nachtrag(1, '2026-08-20', '2026-06-30'), nachtrag(2, '2026-12-01', '2026-09-30')], [nachtrag(2, '2026-12-01', '2026-09-30'), nachtrag(1, '2026-08-20', '2026-06-30')]]) assert.equal(fuellung(nach((b) => { for (const a of zwei) { b.liste.push(a); b.html[a.bericht] = []; } }).karte), 0); // the last one counts
   const anders = nach((b) => { b.liste.push({ bericht: `${CIK}-26-000999`, form: '10-Q/A', eingereicht: '2026-08-20', periode: '2026-06-30', link: link(`${CIK}-26-000999`) }); b.html[`${CIK}-26-000999`] = []; b.html[accnVon(2026, 2)].find((x) => x.name === 'Revenues' && x.von === '2025-07-01').wert -= J; }).karte;
   assert.deepEqual([anders.quartale[3].umsatz.wert, anders.quartale[3].umsatz.grund], [null, SAETZE['later-filing-prints-another-figure'][1]]); // printed again, but not as the reader has it
   assert.equal(fuellung(await mit({ periode: '2024-03-31', eingereicht: '2024-06-01' })), 40); // long ago: nothing shown rests on it
