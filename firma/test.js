@@ -460,6 +460,12 @@ test('behind the tap stands the exact amount of the export, and every view says 
   for (const klasse of ['.probe', '.tafel .marke']) assert.match(s, new RegExp(`\\${klasse}\\{[^}]*position:sticky;top:`)); // stays in sight while scrolling
 });
 
+test('no column lies over a figure: half a number would read as another one', () => {
+  const s = zeige(baue(beispiel()).karte); assert.doesNotMatch(s, /position:sticky;left/);
+  assert.match(s, /@media\(max-width:52rem\)\{thead\{display:none\}tr\{display:grid;/); // on a phone each quarter is a block, with the name over each figure
+  for (const n of ['Umsatz', 'Bruttogewinn', 'Betriebsergebnis', 'Nettogewinn']) assert.equal(s.split(`<td data-name="${n}">`).length - 1, 8);
+});
+
 test('an empty field shows its reason and never a zero or a figure', () => {
   const k = nach((b) => { for (const q of b.firma.quarters) q.operatingIncome = { value: null, reason: 'not-on-statement' }; for (const o of [b.firma.derived.ttm, b.firma.derived.margins]) o[o === b.firma.derived.ttm ? 'operatingIncome' : 'operating'] = { value: null, reason: 'not-on-statement' }; }).karte;
   const s = zeige(k), t = tafeln(s), satz = SAETZE['not-on-statement'][1];
