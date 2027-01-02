@@ -40,6 +40,7 @@ The reader's figure is not believed. The program takes the list of reports from 
 | the report does not print each amount behind it under the official name, period, currency and sign the reader gives | wrong figure, sign, scale, period, currency or source |
 | doing the calculation again gives something else, or the periods do not fit together | wrong sum, margin, growth |
 | a later report prints another amount for the same period, also one the reader does not name | corrected or restated |
+| a later report holds amounts the program cannot read | nobody would see a correction |
 | the same report prints two amounts for it, or an annual report marks a quarter without the year beside it | contradiction, year taken for a quarter |
 | the row is called "... other income" and is meant to be revenue | wrong row |
 | a part of it is empty | nothing is filled in |

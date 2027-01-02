@@ -362,6 +362,19 @@ test('from the files of a run to the export', async () => {
   const gesperrt = netz(); gesperrt.b.lauf.usable = false; await assert.rejects(ausgeben({ lauf: laufOrdner(gesperrt.b), cik: CIK, berichte: ordner() }, gesperrt.laden), /nicht freigegeben/); assert.equal(gesperrt.gefragt.length, 0);
 });
 
+test('an amendment nobody can read leaves the older figure open, one without figures does not', async () => {
+  const mit = async (seiteVon) => {
+    const n = netz(), z = n.b.firma.quarters[0].revenue, accn = `${CIK}-26-000999`; n.b.liste.push({ bericht: accn, form: '10-Q/A', eingereicht: '2026-12-01', link: link(accn) });
+    const m = netz({ ...n.b, html: { ...n.b.html, [accn]: [{ name: 'Revenues', zeile: 'Net sales', von: z.start, bis: z.end, wert: z.value - J }, { name: 'NetIncomeLoss', zeile: 'Net income', von: z.start, bis: z.end, wert: n.b.firma.quarters[0].netIncome.value }] } });
+    m.html[link(accn)] = seiteVon(m.html[link(accn)]); return (await ausgeben({ lauf: laufOrdner(m.b), cik: CIK, berichte: ordner() }, m.laden)).karte;
+  };
+  const neu = (k) => k.quartale.at(-1), satz = SAETZE['later-filing-not-understood'][1], ohneMarken = (h) => h.replace(/<\/?ix:nonFraction\b[^>]*>/gi, '');
+  assert.equal(neu(await mit((h) => h)).umsatz.grundArt, 'zwei-fassungen');
+  const form = await mit((h) => h.replace('num-dot-decimal', 'num-comma-decimal')); assert.deepEqual([neu(form).umsatz.wert, neu(form).umsatz.grund], [null, satz]); assert.ok(neu(form).nettogewinn.wert !== null); // only the amount it marks in an unknown form
+  for (const f of [ohneMarken, (h) => ohneMarken(h).replace('Net sales', 'Total revenues (Note 3)'), (h) => ohneMarken(h).replace('Net sales', 'Net loss'), () => '<html><body><table><tr><td>Income from operations</td><td>5,000</td></tr></table></body></html>']) assert.deepEqual([neu(await mit(f)).umsatz.wert, neu(await mit(f)).umsatz.grund], [null, satz]);
+  const ohneZahlen = await mit(() => '<html><body><p>Our net sales grew. Directors:</p><table><tr><td>Name</td><td>Age</td></tr><tr><td>A. Person</td><td>61</td></tr></table></body></html>'); assert.equal(fuellung(ohneZahlen), 40);
+});
+
 test('the list of reports comes whole or not at all', async () => {
   const n = netz(), l = await verzeichnis([CIK], '2024-01-01', STAND, n.laden);
   assert.equal(l.length, 11); assert.ok(l.every((b) => /^10-/.test(b.form)));

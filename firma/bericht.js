@@ -17,7 +17,11 @@ function zahl(roh, marke) {
   return Number(`${druck.replace(/,/g, '')}e${stellen}`) * (angabe(marke, 'sign') === '-' ? -1 : 1);
 }
 
-/** @returns {{ciks: string[], form: string|null, betraege: {name, von, bis, waehrung, wert, genau, zeile}[]}} only amounts of the whole firm, over a period */
+/** Whether a page without marked amounts has a table row that could be one of the figures. Rather one too many: the older figure is then left empty. */
+const ZEILE = /\b(sales|revenues?|gross (profit|margin|loss)|(operating|net) (income|loss|profit|earnings|\(loss\))|(income|loss|profit|earnings) (\(loss\) )?(from|before|attributable))/i;
+const zahlenOhneMarke = (html) => [...html.matchAll(/<tr\b.*?<\/tr>/gis)].some(([z]) => { const t = glatt(z.replace(/<\/t[dh]>/gi, ' ')); return ZEILE.test(t) && /\d/.test(t.replace(/\(?note \d+\)?/gi, '')); });
+
+/** @returns {{ciks: string[], form: string|null, betraege: {name, von, bis, waehrung, wert, genau, zeile}[], offen: object[], ungelesen: boolean}} only amounts of the whole firm, over a period; offen = marked in a form this program does not know, ungelesen = figures without any mark */
 function liesBericht(html) {
   const zeiten = new Map(), einheiten = new Map();
   for (const [, marke, inhalt] of html.matchAll(/<(?:xbrli:)?context\b([^>]*)>(.*?)<\/(?:xbrli:)?context>/gis)) {
@@ -28,16 +32,16 @@ function liesBericht(html) {
     const masse = [...inhalt.matchAll(/<(?:xbrli:)?measure>\s*([^<\s]+)/gi)].map((m) => m[1]);
     if (masse.length === 1 && /^iso4217:[A-Z]{3}$/.test(masse[0])) einheiten.set(angabe(marke, 'id'), masse[0].slice(8));
   }
-  const betraege = [];
+  const betraege = [], offen = [];
   for (const m of html.matchAll(SUCHE)) {
     const zeit = zeiten.get(angabe(m[1], 'contextRef')), waehrung = einheiten.get(angabe(m[1], 'unitRef')), wert = zeit && waehrung ? zahl(m[2], m[1]) : null;
-    if (wert === null) continue;
+    if (wert === null) { if (zeit && waehrung) offen.push({ name: angabe(m[1], 'name'), ...zeit, waehrung }); continue; }
     const anfang = html.lastIndexOf('<tr', m.index), zelle = anfang < 0 || html.slice(anfang, m.index).includes('</tr') ? '' : html.slice(anfang, m.index).split(/<\/t[dh]>/i).map(glatt).find((z) => /[a-z]{3}/i.test(z)) ?? '';
     betraege.push({ name: angabe(m[1], 'name'), ...zeit, waehrung, wert, genau: Number(angabe(m[1], 'decimals') ?? NaN), zeile: zelle });
   }
   const worte = (name) => [...new Set([...html.matchAll(new RegExp(`<ix:nonnumeric\\b[^>]*name=["']dei:${name}["'][^>]*>(.*?)</ix:nonnumeric>`, 'gis'))].map((x) => glatt(x[1])))];
   const formen = worte('DocumentType');
-  return { ciks: worte('EntityCentralIndexKey').map((c) => c.padStart(10, '0')), form: formen.length === 1 ? formen[0] : null, betraege };
+  return { ciks: worte('EntityCentralIndexKey').map((c) => c.padStart(10, '0')), form: formen.length === 1 ? formen[0] : null, betraege, offen, ungelesen: !betraege.length && zahlenOhneMarke(html) };
 }
 
 module.exports = { liesBericht };

@@ -53,8 +53,8 @@ function belege(p, zeile, waehrung, { liste, seiten }) {
   // Any later report counts, also one the reader does not name.
   const spaeter = liste.filter((b) => b.bericht !== p.bericht && (b.eingereicht > quelle.eingereicht || (b.eingereicht === quelle.eingereicht && b.form.endsWith('/A'))));
   if (spaeter.some((b) => seiten[b.bericht].betraege.filter(gemeint).some(anders))) return 'later-filing-prints-another-figure';
-  // A later report that marks nothing (the first one of a new firm may) could hold another figure, and nobody would see it.
-  if (spaeter.some((b) => !seiten[b.bericht].betraege.length)) return 'later-filing-not-understood';
+  // A later report whose amounts cannot be read could hold another figure, and nobody would see it. An amendment without any figure cannot.
+  if (spaeter.some((b) => { const s = seiten[b.bericht]; return s.offen.some(gemeint) || (!s.betraege.length && (s.ungelesen || !b.form.endsWith('/A'))); })) return 'later-filing-not-understood';
   const gedruckt = treffer.map((b) => b.zeile).find(Boolean) ?? '';
   if (zeile === 'umsatz' && p.vorzeichen > 0 && /other income/i.test(gedruckt)) return 'total-includes-other-income';
   return { rechenzeichen: p.vorzeichen > 0 ? '+' : '-', wert: p.wert, waehrung, von: p.von, bis: p.bis, zeile: gedruckt, name: treffer[0].name, bericht: p.bericht, form: quelle.form, eingereicht: quelle.eingereicht, link: quelle.link };
